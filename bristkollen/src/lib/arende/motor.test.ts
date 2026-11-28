@@ -91,6 +91,15 @@ describe("taEmotSvar", () => {
     expect(skickat.map((m) => m.till[0])).toEqual([a.kundEpost]);
     expect(skickat[0].text).toContain("De kommer på torsdag.");
   });
+  it("utan AI får kunden hyresvärdens hela svar i mejlet", async () => {
+    const skickat: Mejl[] = [];
+    const t = testTjanster({ epost: falskEpost(skickat) });
+    const a = skickatArende();
+    await t.lagring.skapa(a);
+    await taEmotSvar(t, a, { ...svar, bilagor: [] }, BAS);
+    expect(skickat[0].text).toContain("Vi kommer på torsdag.");
+    expect(skickat[0].text).not.toMatch(/AI/);
+  });
   it("stoppar dubbletter", async () => {
     const skickat: Mejl[] = [];
     const t = testTjanster({ epost: falskEpost(skickat), ai });

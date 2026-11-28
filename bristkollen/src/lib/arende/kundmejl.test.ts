@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { RESERV_TOLKNING } from "@/lib/ai/typer";
 import { kronorSpann } from "@/lib/format";
 import { kundMejl, mejlSvar, uppskattningText } from "./kundmejl";
 import { exempelArende } from "./testdata";
@@ -19,8 +20,21 @@ describe("mejl till kunden", () => {
   it("påminner om att betala hyran när anmälan är skickad", () => {
     expect(kundMejl("skickad", a, LANK, "2026-12-01").text).toContain("Håll aldrig inne hyran");
   });
+  it("visar hela svaret och nämner inte AI när ingen AI har sammanfattat", () => {
+    const m = mejlSvar(a, RESERV_TOLKNING, LANK, "Hej Anna! Vi skickar en tekniker på torsdag.");
+    expect(m.amne).toBe("Exempelbostäder AB har svarat på din anmälan");
+    expect(m.text).toContain("Hej Anna! Vi skickar en tekniker på torsdag.");
+    expect(m.text).not.toMatch(/AI/);
+    expect(m.text).not.toContain(RESERV_TOLKNING.sammanfattning);
+    expect(m.text).toContain(LANK);
+  });
+  it("kortar mycket långa svar och hänvisar till ärendesidan", () => {
+    const m = mejlSvar(a, RESERV_TOLKNING, LANK, "x".repeat(10_000));
+    expect(m.text.length).toBeLessThan(5000);
+    expect(m.text).toContain("Hela svaret finns på ärendesidan.");
+  });
   it("visar AI-sammanfattningen och hyresvärdens fråga", () => {
-    const m = mejlSvar(a, { sammanfattning: "De kommer på torsdag.", kategori: "fragar", fraga: "Är du hemma?" }, LANK);
+    const m = mejlSvar(a, { sammanfattning: "De kommer på torsdag.", kategori: "fragar", fraga: "Är du hemma?" }, LANK, "Originaltext");
     expect(m.amne).toBe("Exempelbostäder AB har svarat på din anmälan");
     expect(m.text).toContain("De kommer på torsdag.");
     expect(m.text).toContain("gjord av AI");

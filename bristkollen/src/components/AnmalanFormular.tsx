@@ -397,7 +397,7 @@ export function AnmalanFormular({ testlage }: { testlage: boolean }) {
             </label>
             <p id="a-slut-hjalp" className="mt-1 mb-2 text-[0.95rem] text-dampad" aria-live="polite">
               {aiLaddar
-                ? "AI skriver om din beskrivning så att den blir saklig …"
+                ? "Vi förbereder texten …"
                 : aiText
                   ? "Vi har skrivit om din beskrivning med AI. Kontrollera att allt stämmer och ändra gärna."
                   : "Kontrollera texten och ändra gärna."}

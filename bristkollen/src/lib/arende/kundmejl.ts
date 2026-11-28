@@ -1,6 +1,6 @@
 /** Mejlen vi skickar till kunden under ärendet. Alltid med länk till ärendesidan. */
 import { brand } from "@/config/brand";
-import type { Tolkning } from "@/lib/ai/typer";
+import { RESERV_TOLKNING, type Tolkning } from "@/lib/ai/typer";
 import { datumText, kronorSpann, procentSpann, tidText } from "@/lib/format";
 import { raknaUt } from "@/lib/kalkylator";
 import type { Mejltext } from "./brev";
@@ -31,7 +31,30 @@ ${avslut(lank)}`,
   };
 }
 
-export function mejlSvar(a: K, t: Tolkning, lank: string): Mejltext {
+const MAX_SVAR_I_MEJL = 4000;
+
+/**
+ * Hyresvärden har svarat. Har AI:n sammanfattat svaret visas sammanfattningen, annars hela svaret
+ * (utan AI-nyckel används alltid reservtolkningen – då ska mejlet inte låtsas att AI har läst det).
+ */
+export function mejlSvar(a: K, t: Tolkning, lank: string, svarText: string): Mejltext {
+  if (t.sammanfattning === RESERV_TOLKNING.sammanfattning) {
+    const kortat = svarText.length > MAX_SVAR_I_MEJL;
+    return {
+      amne: `${a.hyresvardNamn} har svarat på din anmälan`,
+      text: `${hej(a)}
+
+${a.hyresvardNamn} har svarat på din anmälan. Här är svaret:
+
+----------
+${kortat ? `${svarText.slice(0, MAX_SVAR_I_MEJL)} …` : svarText}
+----------
+${kortat ? "\nHela svaret finns på ärendesidan.\n" : ""}
+Behöver du svara hyresvärden gör du det på ärendesidan.
+
+${avslut(lank)}`,
+    };
+  }
   return {
     amne: `${a.hyresvardNamn} har svarat på din anmälan`,
     text: `${hej(a)}

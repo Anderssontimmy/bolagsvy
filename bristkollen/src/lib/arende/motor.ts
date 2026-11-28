@@ -111,6 +111,7 @@ async function mejlaKund(t: AktivaTjanster, a: Arende, atgard: Atgard, bas: stri
         fraga: m.aiFraga ?? "",
       },
       lank,
+      m.text,
     );
     nyckel = `kund-svar-${m.id}`;
   } else if (atgard.typ === "mejlaKund") {
