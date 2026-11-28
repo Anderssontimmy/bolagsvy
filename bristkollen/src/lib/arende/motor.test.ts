@@ -122,3 +122,40 @@ describe("taEmotSvar", () => {
     expect((await t.lagring.hamtaViaKortId(a.kortId))?.status).toBe("skickad");
   });
 });
+
+describe("granskning av ägaren", () => {
+  const AGARE = "agare@exempel.se";
+  const GRANSKNING = { ...BEKRAFTAD, granskning: true };
+
+  it("skickar ärendet till granskaren med foto och länk, och inget till hyresvärden", async () => {
+    const skickat: Mejl[] = [];
+    const t = testTjanster({ epost: falskEpost(skickat), granskareEpost: AGARE });
+    const a = await medFoto(t);
+    expect((await hantera(t, a, GRANSKNING, BAS))?.status).toBe("vantar_granskning");
+    const [tillAgare, tillKund] = skickat;
+    expect(tillAgare).toMatchObject({ till: [AGARE], svarTill: [a.kundEpost], idempotensnyckel: `granska-${a.id}` });
+    expect(tillAgare.text).toContain(`${BAS}/granska#abcde23456.`);
+    expect(tillAgare.bilagor).toEqual([{ filnamn: "foto-1.jpg", innehall: Buffer.from("jpg") }]);
+    expect(tillKund.till).toEqual([a.kundEpost]);
+    expect(tillKund.amne).toBe("Vi går igenom din anmälan");
+    expect(skickat.some((m) => m.till.includes(a.hyresvardEpost))).toBe(false);
+    expect(await t.lagring.meddelanden(a.id)).toEqual([]);
+  });
+  it("sparar inget om mejlet till granskaren misslyckas", async () => {
+    const t = testTjanster({ epost: falskEpost([], (m) => m.till[0] === AGARE), granskareEpost: AGARE });
+    const a = await medFoto(t);
+    await expect(hantera(t, a, GRANSKNING, BAS)).rejects.toThrow();
+    expect((await t.lagring.hamtaViaKortId(a.kortId))?.status).toBe("vantar_bekraftelse");
+  });
+  it("skickar anmälan till hyresvärden när ägaren godkänner", async () => {
+    const skickat: Mejl[] = [];
+    const t = testTjanster({ epost: falskEpost(skickat), granskareEpost: AGARE });
+    const a = await medFoto(t);
+    const vantar = (await hantera(t, a, GRANSKNING, BAS))!;
+    skickat.length = 0;
+    const efter = await hantera(t, vantar, { typ: "godkand", nu: "2026-12-01T13:00:00.000Z", idag: "2026-12-01" }, BAS);
+    expect(efter?.status).toBe("skickad");
+    expect(skickat[0]).toMatchObject({ till: [a.hyresvardEpost], kopia: [a.kundEpost], idempotensnyckel: `anmalan-${a.id}` });
+    expect(await t.lagring.meddelanden(a.id)).toMatchObject([{ typ: "anmalan" }]);
+  });
+});

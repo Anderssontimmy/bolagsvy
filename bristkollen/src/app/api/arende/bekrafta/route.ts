@@ -1,6 +1,6 @@
 /** Steg 2: kunden öppnar länken i mejlet, ser anmälan och trycker Skicka. Först då går den till hyresvärden. */
 import { avstangd, basAdress, fel, forManga, ipFran, lasJson, olasligt } from "@/lib/arende/http";
-import { hantera, sidaLank } from "@/lib/arende/motor";
+import { granskaLank, hantera, sidaLank } from "@/lib/arende/motor";
 import { hamtaTjanster, idagSverige, sha256 } from "@/lib/arende/tjanst";
 import { skapaBegransare } from "@/lib/vantelista/begransning";
 
@@ -33,14 +33,24 @@ export async function POST(request: Request) {
       skickad: a.skickad,
       sidaLank: a.status === "vantar_bekraftelse" ? null : lank,
       testlage: t.lage === "test",
+      // I testläge visas granskningslänken på skärmen, eftersom inget mejl skickas till ägaren.
+      ...(t.lage === "test" && a.status === "vantar_granskning" ? { granskaLank: granskaLank(t, a, bas) } : {}),
     });
   }
 
   if (a.status !== "vantar_bekraftelse") return Response.json({ redanSkickad: true, skickad: a.skickad, sidaLank: lank });
   if (utgangen) return fel("Länken har gått ut. Fyll i formuläret igen så får du en ny länk.", 410);
   try {
-    const efter = await hantera(t, a, { typ: "bekraftad", nu: new Date().toISOString(), idag: idagSverige() }, bas);
-    return Response.json({ skickad: efter?.skickad ?? null, sidaLank: lank, testlage: t.lage === "test" });
+    const granskning = Boolean(t.granskareEpost);
+    const efter = await hantera(t, a, { typ: "bekraftad", nu: new Date().toISOString(), idag: idagSverige(), granskning }, bas);
+    const granskas = efter?.status === "vantar_granskning";
+    return Response.json({
+      skickad: efter?.skickad ?? null,
+      granskas,
+      sidaLank: lank,
+      testlage: t.lage === "test",
+      ...(t.lage === "test" && granskas ? { granskaLank: granskaLank(t, a, bas) } : {}),
+    });
   } catch (e) {
     console.error(`Anmälan kunde inte skickas (ärende ${a.id}):`, e instanceof Error ? e.message : "okänt fel");
     return fel("Anmälan kunde inte skickas just nu. Försök igen om en stund.", 502);

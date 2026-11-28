@@ -55,6 +55,7 @@ async function vy(t: AktivaTjanster, kortId: string) {
     skickad: a.skickad,
     skickadDatum: a.skickadDatum,
     atgardad: a.atgardad,
+    avvisadOrsak: a.avvisadOrsak,
     paminnelser: a.paminnelser,
     uppskattning: a.status === "atgardad" ? uppskattningText(a, idagSverige()) : null,
     testlage: t.lage === "test",

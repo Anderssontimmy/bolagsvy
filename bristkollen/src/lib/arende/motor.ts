@@ -6,21 +6,29 @@ import { randomUUID } from "node:crypto";
 import { RESERV_TOLKNING } from "@/lib/ai/typer";
 import { avsandare } from "@/lib/epost";
 import { skapaKundsvar, skapaPaminnelse, type Mejltext } from "./brev";
-import { kundMejl, mejlSvar } from "./kundmejl";
+import { kundMejl, mejlGranskare, mejlSvar } from "./kundmejl";
 import type { Meddelande } from "./lagring";
 import { nastaSteg, type Arende, type Atgard, type Handelse } from "./status";
-import { idagSverige, sha256, sidaToken, type AktivaTjanster } from "./tjanst";
+import { granskaToken, idagSverige, sha256, sidaToken, type AktivaTjanster } from "./tjanst";
 
 export const svarAdress = (t: AktivaTjanster, a: Arende) => `arende-${a.kortId}@${t.svarDoman}`;
 export const sidaLank = (t: AktivaTjanster, a: Arende, bas: string) => `${bas}/arende#${sidaToken(a.kortId, t.lankHemlighet)}`;
+export const granskaLank = (t: AktivaTjanster, a: Arende, bas: string) =>
+  `${bas}/granska#${granskaToken(a.kortId, t.lankHemlighet)}`;
+
+/** Måste lyckas innan ärendet sparas. Allt annat (mejl till kunden) får misslyckas utan att stoppa ärendet. */
+const MASTE_LYCKAS: readonly Atgard["typ"][] = ["skickaAnmalan", "skickaPaminnelse", "skickaKundsvar", "mejlaGranskare"];
 
 export async function hantera(t: AktivaTjanster, a: Arende, h: Handelse, bas: string): Promise<Arende | null> {
   const steg = nastaSteg(a, h);
   if (!steg) return null;
-  const tillHyresvard = steg.atgarder.filter((x) => x.typ.startsWith("skicka"));
-  const tillKund = steg.atgarder.filter((x) => x.typ.startsWith("mejla"));
+  const maste = steg.atgarder.filter((x) => MASTE_LYCKAS.includes(x.typ));
+  const tillKund = steg.atgarder.filter((x) => !MASTE_LYCKAS.includes(x.typ));
 
-  for (const atgard of tillHyresvard) await skickaTillHyresvard(t, steg.arende, atgard);
+  for (const atgard of maste) {
+    if (atgard.typ === "mejlaGranskare") await mejlaGranskaren(t, steg.arende, bas);
+    else await skickaTillHyresvard(t, steg.arende, atgard);
+  }
   const andring = Object.fromEntries(
     Object.entries(steg.arende).filter(([k, v]) => a[k as keyof Arende] !== v),
   ) as Partial<Arende>;
@@ -92,6 +100,23 @@ async function skickaTillHyresvard(t: AktivaTjanster, a: Arende, atgard: Atgard)
     aiKategori: null,
     aiFraga: null,
     skapad: new Date().toISOString(),
+  });
+}
+
+/** Ägaren får ärendet med foton och en länk till granskningssidan. Svar på mejlet går till kunden. */
+async function mejlaGranskaren(t: AktivaTjanster, a: Arende, bas: string) {
+  if (!t.granskareEpost || !t.epost) return; // testläge: länken visas på skärmen i stället
+  const foton = (await t.lagring.bilagor(a.id)).filter((b) => b.kalla === "kund");
+  const bilagor = await Promise.all(foton.map(async (b) => ({ filnamn: b.filnamn, innehall: await t.filer.hamta(b.sokvag) })));
+  const mejl = mejlGranskare(a, foton.length, granskaLank(t, a, bas));
+  await t.epost.skicka({
+    fran: t.fran,
+    till: [t.granskareEpost],
+    svarTill: [a.kundEpost],
+    amne: mejl.amne,
+    text: mejl.text,
+    bilagor,
+    idempotensnyckel: `granska-${a.id}`,
   });
 }
 

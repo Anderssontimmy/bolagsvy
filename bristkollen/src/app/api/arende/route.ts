@@ -84,6 +84,7 @@ export async function POST(request: Request) {
     kundfragor: 0,
     atgardad: null,
     manadshyra: null,
+    avvisadOrsak: null,
   };
   const lank = `${basAdress(t, request)}/anmal/bekrafta#${token}`;
 

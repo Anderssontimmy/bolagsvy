@@ -5,6 +5,7 @@ import { ANMALAN } from "@/lib/arende/testdata";
 import { idagSverige } from "@/lib/arende/tjanst";
 import { POST as bekrafta } from "./bekrafta/route";
 import { POST as skapa } from "./route";
+import { POST as granska } from "./granska/route";
 import { POST as sida } from "./sida/route";
 import { POST as simulera } from "./simulera/route";
 import { POST as utkast } from "./utkast/route";
@@ -106,5 +107,47 @@ describe("avstängd i drift utan nycklar", () => {
     expect((await skapaMed({ ...ANMALAN, uppdrag: true })).status).toBe(503);
     expect((await json(utkast, { brist: "kyla", beskrivning: ANMALAN.beskrivning })).status).toBe(503);
     expect((await json(simulera, { token: "x" })).status).toBe(404);
+  });
+});
+
+describe("granskning av ägaren (testläge)", () => {
+  it("väntar på granskning, och ägaren kan avvisa eller godkänna", async () => {
+    vi.stubEnv("GRANSKARE_EPOST", "agare@exempel.se");
+
+    const token1 = await nyttArende();
+    const svar1 = await (await json(bekrafta, { token: token1, skicka: true })).json();
+    expect(svar1.granskas).toBe(true);
+    expect(svar1.granskaLank).toMatch(/^http:\/\/localhost:3000\/granska#[a-z0-9]{10}\./);
+    const sid1 = svar1.sidaLank.split("#")[1];
+    const g1 = svar1.granskaLank.split("#")[1];
+    expect((await (await json(sida, { token: sid1 })).json()).status).toBe("vantar_granskning");
+    expect((await (await json(bekrafta, { token: token1 })).json()).granskaLank).toBe(svar1.granskaLank);
+
+    const vy1 = await (await json(granska, { token: g1 })).json();
+    expect(vy1).toMatchObject({ status: "vantar_granskning", kundEpost: ANMALAN.epost, hyresvardEpost: ANMALAN.hyresvardEpost });
+    expect(vy1.brevtext).toContain("Svara på det här mejlet");
+    expect((await json(granska, { token: g1, handling: "avvisa", orsak: "x" })).status).toBe(400);
+    const avvisad = await (await json(granska, { token: g1, handling: "avvisa", orsak: "Hyresvärdens adress verkar fel." })).json();
+    expect(avvisad.status).toBe("avvisad");
+    expect(await (await json(sida, { token: sid1 })).json()).toMatchObject({
+      status: "avvisad",
+      avvisadOrsak: "Hyresvärdens adress verkar fel.",
+    });
+    expect((await json(granska, { token: g1, handling: "godkann" })).status).toBe(409);
+
+    const token2 = await nyttArende();
+    const svar2 = await (await json(bekrafta, { token: token2, skicka: true })).json();
+    const g2 = svar2.granskaLank.split("#")[1];
+    expect((await (await json(granska, { token: g2, handling: "godkann" })).json()).status).toBe("skickad");
+    const vy2 = await (await json(sida, { token: svar2.sidaLank.split("#")[1] })).json();
+    expect(vy2.meddelanden.map((m: { typ: string }) => m.typ)).toEqual(["anmalan"]);
+  });
+
+  it("granskningslänken fungerar inte som sidlänk, och tvärtom", async () => {
+    vi.stubEnv("GRANSKARE_EPOST", "agare@exempel.se");
+    const token = await nyttArende();
+    const svar = await (await json(bekrafta, { token, skicka: true })).json();
+    expect((await json(granska, { token: svar.sidaLank.split("#")[1] })).status).toBe(404);
+    expect((await json(sida, { token: svar.granskaLank.split("#")[1] })).status).toBe(404);
   });
 });
