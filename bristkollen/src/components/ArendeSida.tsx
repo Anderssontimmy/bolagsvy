@@ -20,13 +20,14 @@ type Meddelande = {
 };
 type Bilaga = { id: string; meddelandeId: string | null; kalla: "kund" | "hyresvard"; filnamn: string; mime: string; lank: string };
 type Vy = {
-  status: "vantar_bekraftelse" | "skickad" | "besvarad" | "atgardad";
+  status: "vantar_bekraftelse" | "vantar_granskning" | "avvisad" | "skickad" | "besvarad" | "atgardad";
   hyresvardNamn: string;
   hyresvardEpost: string;
   amne: string;
   skickad: string | null;
   skickadDatum: string | null;
   atgardad: string | null;
+  avvisadOrsak: string | null;
   uppskattning: string | null;
   testlage: boolean;
   meddelanden: Meddelande[];
@@ -42,6 +43,8 @@ const RUBRIK: Record<Meddelande["typ"], string> = {
 };
 const STATUS: Record<Vy["status"], string> = {
   vantar_bekraftelse: "Inte skickad än",
+  vantar_granskning: "Vi går igenom din anmälan",
+  avvisad: "Anmälan skickades inte",
   skickad: "Skickad – väntar på svar",
   besvarad: "Hyresvärden har svarat",
   atgardad: "Avslutat – bristen är åtgärdad",
@@ -154,7 +157,7 @@ export function ArendeSida() {
           <p>
             <strong>Testläge.</strong> Inga mejl skickas.
           </p>
-          {vy.status !== "atgardad" && (
+          {oppen && (
             <button
               type="button"
               onClick={() => utfor("simulera", {}, "Hyresvärden har svarat (simulerat).")}
@@ -182,6 +185,13 @@ export function ArendeSida() {
         <h2 id="hant-rubrik" className="text-2xl">
           Det här har hänt
         </h2>
+        {vy.meddelanden.length === 0 && (
+          <p className="mt-4 text-dampad">
+            {vy.status === "vantar_granskning"
+              ? "Inget har skickats till hyresvärden än. Vi går igenom anmälan och mejlar dig när den är skickad."
+              : "Inget har skickats till hyresvärden."}
+          </p>
+        )}
         <ol className="mt-4 space-y-4">
           {vy.meddelanden.map((m) => (
             <li key={m.id} className="rounded-xl border border-linje bg-yta p-5">
@@ -290,6 +300,26 @@ export function ArendeSida() {
               </button>
             </div>
           </form>
+        </section>
+      )}
+
+      {vy.status === "avvisad" && (
+        <section aria-labelledby="avvisad-rubrik" className="rounded-xl border-2 border-glod bg-glod-ljus p-5 sm:p-6">
+          <h2 id="avvisad-rubrik" className="text-2xl">
+            Vi kunde inte skicka anmälan
+          </h2>
+          {vy.avvisadOrsak && <p className="mt-2 whitespace-pre-wrap">{vy.avvisadOrsak}</p>}
+          <p className="mt-2">
+            Du kan{" "}
+            <Link href="/anmal" className="font-semibold text-primar underline">
+              fylla i en ny anmälan
+            </Link>{" "}
+            eller själv skicka en skriftlig anmälan till hyresvärden.{" "}
+            <Link href="/artiklar/sa-anmaler-du-en-brist" className="font-semibold text-primar underline">
+              Så gör du
+            </Link>
+            .
+          </p>
         </section>
       )}
 

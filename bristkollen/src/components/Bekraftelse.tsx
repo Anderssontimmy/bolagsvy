@@ -7,7 +7,7 @@ import { sparaHandelse } from "@/lib/analys";
 import { tidText } from "@/lib/format";
 
 type Anmalan = {
-  status: "vantar_bekraftelse" | "skickad" | "besvarad" | "atgardad";
+  status: "vantar_bekraftelse" | "vantar_granskning" | "avvisad" | "skickad" | "besvarad" | "atgardad";
   utgangen: boolean;
   hyresvardNamn: string;
   hyresvardEpost: string;
@@ -17,14 +17,19 @@ type Anmalan = {
   bilagor: string[];
   skickad: string | null;
   sidaLank: string | null;
+  /** Bara i testläge: länken som annars mejlas till ägaren. */
+  granskaLank?: string;
   testlage: boolean;
 };
+
+/** skickad: gick direkt till hyresvärden. granskas: väntar på att ägaren går igenom den. */
+type Resultat = "skickad" | "granskas" | "avvisad";
 
 type Tillstand =
   | { typ: "laddar" }
   | { typ: "fel"; meddelande: string }
   | { typ: "visa"; a: Anmalan; skickar: boolean; fel: string }
-  | { typ: "klar"; a: Anmalan; skickad: string | null; sidaLank: string | null };
+  | { typ: "klar"; a: Anmalan; resultat: Resultat; skickad: string | null; sidaLank: string | null; granskaLank: string | null };
 
 async function anrop(token: string, skicka: boolean) {
   const svar = await fetch("/api/arende/bekrafta", {
@@ -51,7 +56,11 @@ export function Bekraftelse() {
         : { ok: false, json: { meddelande: "Länken saknar en kod. Öppna länken från mejlet igen." } };
       if (avbruten) return;
       if (!ok) setT({ typ: "fel", meddelande: json.meddelande ?? "Något gick fel. Försök igen." });
-      else if (json.status !== "vantar_bekraftelse") setT({ typ: "klar", a: json, skickad: json.skickad, sidaLank: json.sidaLank });
+      else if (json.status !== "vantar_bekraftelse") {
+        const resultat: Resultat =
+          json.status === "vantar_granskning" ? "granskas" : json.status === "avvisad" ? "avvisad" : "skickad";
+        setT({ typ: "klar", a: json, resultat, skickad: json.skickad, sidaLank: json.sidaLank, granskaLank: json.granskaLank ?? null });
+      }
       else setT({ typ: "visa", a: json, skickar: false, fel: "" });
     })();
     return () => {
@@ -69,7 +78,14 @@ export function Bekraftelse() {
     try {
       const { ok, json } = await anrop(lasToken(), true);
       if (ok) {
-        setT({ typ: "klar", a: t.a, skickad: json.skickad ?? null, sidaLank: json.sidaLank ?? null });
+        setT({
+          typ: "klar",
+          a: t.a,
+          resultat: json.granskas ? "granskas" : "skickad",
+          skickad: json.skickad ?? null,
+          sidaLank: json.sidaLank ?? null,
+          granskaLank: json.granskaLank ?? null,
+        });
         sparaHandelse("anmalan_skickad");
       } else {
         setT({ ...t, skickar: false, fel: json.meddelande ?? "Anmälan kunde inte skickas. Försök igen." });
@@ -89,6 +105,44 @@ export function Bekraftelse() {
           Fyll i en ny anmälan
         </Link>
       </div>
+    );
+  }
+
+  if (t.typ === "klar" && t.resultat !== "skickad") {
+    return (
+      <section className="rounded-2xl bg-frost p-5 sm:p-7" role="status">
+        <h2 ref={rubrikRef} tabIndex={-1} className="text-2xl font-semibold outline-none sm:text-3xl">
+          {t.resultat === "granskas" ? "Tack! Vi går igenom din anmälan" : "Anmälan skickades inte"}
+        </h2>
+        {t.resultat === "granskas" ? (
+          <>
+            <p className="mt-3 text-lg">
+              Vi skickar den till {t.a.hyresvardNamn} ({t.a.hyresvardEpost}) så snart vi har kontrollerat den. Du får
+              ett mejl när den är skickad.
+            </p>
+            <p className="mt-3">
+              Hyran kan sänkas från den dag hyresvärden får anmälan, så vi försöker vara snabba. Betala hyran som
+              vanligt. Håll aldrig inne hyran.
+            </p>
+          </>
+        ) : (
+          <p className="mt-3 text-lg">Vi har gått igenom anmälan och kunde inte skicka den. På ärendesidan ser du varför.</p>
+        )}
+        {t.a.testlage && t.granskaLank && (
+          <p className="mt-4 rounded-xl border-2 border-dashed border-glod bg-glod-ljus p-4">
+            <strong>Testläge:</strong> inget mejl skickades till granskaren.{" "}
+            <a href={t.granskaLank} className="font-semibold text-primar underline">
+              Öppna granskningssidan
+            </a>
+          </p>
+        )}
+        {t.sidaLank && (
+          <a href={t.sidaLank} className={`${knappPrimar} mt-5 w-full sm:w-auto`}>
+            Följ ditt ärende
+            <Pil />
+          </a>
+        )}
+      </section>
     );
   }
 
