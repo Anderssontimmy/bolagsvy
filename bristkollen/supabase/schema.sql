@@ -32,7 +32,8 @@ drop table if exists public.anmalan cascade; -- ersatt 2026-11-27, aldrig i drif
 create table if not exists public.arende (
   id uuid primary key,
   kort_id text not null unique check (kort_id ~ '^[a-z0-9]{10}$'),
-  status text not null check (status in ('vantar_bekraftelse', 'skickad', 'besvarad', 'atgardad')),
+  -- vantar_granskning och avvisad används bara när ägaren granskar ärenden (GRANSKARE_EPOST).
+  status text not null check (status in ('vantar_bekraftelse', 'vantar_granskning', 'avvisad', 'skickad', 'besvarad', 'atgardad')),
   bekrafta_hash text not null unique,
   bekrafta_giltig_till timestamptz not null,
   kund_namn text not null,
@@ -61,7 +62,8 @@ create table if not exists public.arende (
   inget_svar_meddelat boolean not null default false,
   kundfragor smallint not null default 0,
   atgardad date,
-  manadshyra integer
+  manadshyra integer,
+  avvisad_orsak text
 );
 create index if not exists arende_aktiva on public.arende (status) where status in ('skickad', 'besvarad');
 alter table public.arende enable row level security;

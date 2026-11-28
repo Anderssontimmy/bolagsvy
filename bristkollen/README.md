@@ -76,8 +76,12 @@ Flödet:
 
 1. Kunden fyller i `/anmal`, bifogar högst 5 foton och ser hela brevet. AI:n skriver om beskrivningen till saklig
    text, som kunden kan ändra.
-2. Vi mejlar en bekräftelselänk. Först när kunden trycker Skicka på länkens sida går anmälan till hyresvärden, från
-   vår adress med kundens namn, kopia till kunden och svarsadressen `arende-<kortId>@SVAR_DOMAN`.
+2. Vi mejlar en bekräftelselänk. Först när kunden trycker Skicka på länkens sida går anmälan vidare, från vår
+   adress med kundens namn, kopia till kunden och svarsadressen `arende-<kortId>@SVAR_DOMAN`.
+   **Granskning:** är `GRANSKARE_EPOST` satt går ärendet först till den adressen (brev, foton och en länk till
+   `/granska#…`). Där trycker ägaren *Skicka till hyresvärden* eller *Avvisa* med en förklaring som mejlas till
+   kunden. Länken gör ingenting själv – bara knapptrycket. Utan `GRANSKARE_EPOST` går anmälan direkt till hyresvärden.
+   Granska snabbt: nedsättningen räknas först från dagen hyresvärden får anmälan.
 3. Hyresvärdens svar kommer till `/api/inkommande` (Resend-webhook). Bara mejl från hyresvärdens adress eller domän
    sammanfattas av AI och skickas vidare till kunden. Allt syns på kundens ärendesida (`/arende#…`).
 4. `/api/cron/dagligen` (Vercel Cron 08.00/09.00 svensk tid) skickar påminnelse 1 och 2 efter 7 och 14 dagar utan

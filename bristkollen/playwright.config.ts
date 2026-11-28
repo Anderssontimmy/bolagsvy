@@ -26,7 +26,8 @@ export default defineConfig({
       url: `http://localhost:${PORT_TEST}`,
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
-      env: { HALVHYRA_TESTLAGE: "ja" },
+      // Med granskning påslagen, som i början av driften.
+      env: { HALVHYRA_TESTLAGE: "ja", GRANSKARE_EPOST: "granskare@exempel.se" },
     },
   ],
 });

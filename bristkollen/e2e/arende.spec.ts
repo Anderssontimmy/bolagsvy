@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test.use({ baseURL: "http://localhost:3101" });
 
-test("hela ärendet i testläge: anmälan, svar, kundens svar och avslut", async ({ page }) => {
+test("hela ärendet i testläge: anmälan, granskning, svar, kundens svar och avslut", async ({ page }) => {
   await page.goto("/anmal");
   await page.getByLabel("Ditt namn").fill("Anna Andersson");
   await page.getByLabel("Din e-postadress").fill("anna@exempel.se");
@@ -28,9 +28,18 @@ test("hela ärendet i testläge: anmälan, svar, kundens svar och avslut", async
   await page.getByRole("link", { name: "Öppna bekräftelselänken" }).click();
   await expect(page.getByText("Bilagor")).toBeVisible();
   await page.getByRole("button", { name: /Skicka anmälan till Exempelbostäder AB/ }).click();
-  await expect(page.getByRole("heading", { name: "Anmälan är skickad" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tack! Vi går igenom din anmälan" })).toBeVisible();
+  const sidaLank = await page.getByRole("link", { name: "Följ ditt ärende" }).getAttribute("href");
+  expect(sidaLank).toBeTruthy();
 
-  await page.getByRole("link", { name: "Följ ditt ärende" }).click();
+  // Ägaren granskar och skickar.
+  await page.getByRole("link", { name: "Öppna granskningssidan" }).click();
+  await expect(page.getByRole("heading", { name: "Väntar på din granskning" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Foto 1 från kunden" })).toBeVisible();
+  await page.getByRole("button", { name: "Skicka till hyresvärden" }).click();
+  await expect(page.getByRole("heading", { name: /Skickat till hyresvärden/ })).toBeVisible();
+
+  await page.goto(sidaLank as string);
   await expect(page.getByRole("heading", { name: "Skickad – väntar på svar" })).toBeVisible();
   await expect(page.getByText("Anmälan skickad")).toBeVisible();
 
