@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ANMALAN } from "./testdata";
-import { UPPDRAG_TEXT, valideraAnmalan, valideraAtgardad, valideraKundsvar } from "./validering";
+import { UPPDRAG_TEXT, valideraAnmalan, valideraAtgardad, valideraAvvisning, valideraKundsvar } from "./validering";
 
 const IDAG = "2026-11-25";
 const indata = (andringar: Record<string, unknown> = {}) => ({ ...ANMALAN, uppdrag: true, ...andringar });
@@ -109,4 +109,13 @@ describe("åtgärdad", () => {
 
 it("uppdraget säger att vi inte kräver pengar eller förhandlar", () => {
   expect(UPPDRAG_TEXT).toContain("kräver inga pengar och förhandlar inte åt mig");
+});
+
+describe("avvisning", () => {
+  it("kräver en förklaring till kunden", () => {
+    expect(valideraAvvisning("  Hyresvärdens adress verkar fel.  ")).toEqual({ ok: true, text: "Hyresvärdens adress verkar fel." });
+    expect(valideraAvvisning("Nej").ok).toBe(false);
+    expect(valideraAvvisning("a".repeat(2001)).ok).toBe(false);
+    expect(valideraAvvisning(null).ok).toBe(false);
+  });
 });

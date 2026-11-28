@@ -1,5 +1,6 @@
 /** Mejlen vi skickar till kunden under ärendet. Alltid med länk till ärendesidan. */
 import { brand } from "@/config/brand";
+import { BRISTTYPER } from "@/data/procentsatser";
 import { RESERV_TOLKNING, type Tolkning } from "@/lib/ai/typer";
 import { datumText, kronorSpann, procentSpann, tidText } from "@/lib/format";
 import { raknaUt } from "@/lib/kalkylator";
@@ -8,13 +9,85 @@ import type { Arende, KundMejl } from "./status";
 
 type K = Pick<
   Arende,
-  "kundNamn" | "hyresvardNamn" | "hyresvardEpost" | "skickad" | "skickadDatum" | "atgardad" | "brist" | "temperatur" | "manadshyra"
+  | "kundNamn"
+  | "hyresvardNamn"
+  | "hyresvardEpost"
+  | "skickad"
+  | "skickadDatum"
+  | "atgardad"
+  | "brist"
+  | "temperatur"
+  | "manadshyra"
+  | "avvisadOrsak"
 >;
 
 const HYRAN = "Betala hyran som vanligt. Håll aldrig inne hyran – då riskerar du att förlora lägenheten.";
 const avslut = (lank: string) => `Följ ditt ärende här:\n${lank}\n\nVänliga hälsningar\n${brand.namn}`;
 const hej = (a: K) => `Hej ${a.kundNamn}!`;
 const ARTIKEL = `${brand.url}/artiklar/sa-anmaler-du-en-brist`;
+
+function mejlGranskas(a: K, lank: string): Mejltext {
+  return {
+    amne: "Vi går igenom din anmälan",
+    text: `${hej(a)}
+
+Tack för din anmälan. Vi går igenom den och skickar den till ${a.hyresvardNamn} så snart vi har kontrollerat den. Du får ett mejl när den är skickad.
+
+Hyran kan sänkas från den dag hyresvärden får anmälan, så vi försöker vara snabba.
+
+${HYRAN}
+
+${avslut(lank)}`,
+  };
+}
+
+function mejlAvvisad(a: K, lank: string): Mejltext {
+  return {
+    amne: "Vi kan inte skicka din anmälan",
+    text: `${hej(a)}
+
+Vi har gått igenom din anmälan till ${a.hyresvardNamn} och kan inte skicka den.
+
+${a.avvisadOrsak ?? ""}
+
+Du kan fylla i en ny anmälan på ${brand.url}/anmal, eller själv skicka en skriftlig anmälan till hyresvärden. Så gör du: ${ARTIKEL}
+
+${HYRAN}
+
+${avslut(lank)}`,
+  };
+}
+
+/** Till ägaren när ett ärende väntar på granskning. */
+export function mejlGranskare(
+  a: Pick<
+    Arende,
+    "amne" | "brevtext" | "kundNamn" | "kundEpost" | "kundTelefon" | "hyresvardNamn" | "hyresvardEpost" | "brist" | "temperatur" | "sedan"
+  >,
+  antalFoton: number,
+  lank: string,
+): Mejltext {
+  return {
+    amne: `Ny anmälan att granska: ${a.amne}`,
+    text: `Ett nytt ärende väntar på granskning. Ingenting har skickats till hyresvärden än.
+
+Kund: ${a.kundNamn} <${a.kundEpost}>${a.kundTelefon ? `, ${a.kundTelefon}` : ""}
+Hyresvärd: ${a.hyresvardNamn} <${a.hyresvardEpost}>
+Brist: ${BRISTTYPER.find((b) => b.id === a.brist)?.namn ?? a.brist}${a.temperatur !== null ? `, ${String(a.temperatur).replace(".", ",")} °C` : ""}
+Sedan: ${datumText(a.sedan)}
+Bilagor: ${antalFoton === 1 ? "1 foto" : `${antalFoton} foton`}${antalFoton > 0 ? " (bifogade och på granskningssidan)" : ""}
+
+Granska och skicka, eller avvisa, här:
+${lank}
+
+Kom ihåg: hyran kan sänkas först från den dag hyresvärden får anmälan.
+
+---------- Brevet som skickas ----------
+Ämne: ${a.amne}
+
+${a.brevtext}`,
+  };
+}
 
 export function mejlSkickad(a: K, lank: string): Mejltext {
   return {
@@ -128,6 +201,10 @@ ${avslut(lank)}`,
 
 export function kundMejl(typ: KundMejl, a: K, lank: string, idag: string): Mejltext {
   switch (typ) {
+    case "granskas":
+      return mejlGranskas(a, lank);
+    case "avvisad":
+      return mejlAvvisad(a, lank);
     case "skickad":
       return mejlSkickad(a, lank);
     case "paminnelse1":

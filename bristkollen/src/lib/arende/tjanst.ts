@@ -45,6 +45,8 @@ export type AktivaTjanster = {
   lankHemlighet: string;
   webhookHemlighet: string | null;
   cronHemlighet: string | null;
+  /** Satt (GRANSKARE_EPOST): ägaren går igenom varje ärende innan det skickas till hyresvärden. */
+  granskareEpost: string | null;
 };
 
 export type Tjanster = AktivaTjanster | { lage: "av" };
@@ -67,6 +69,7 @@ export function hamtaTjanster(env: Env = process.env): Tjanster {
       lankHemlighet: e.LANK_HEMLIGHET,
       webhookHemlighet: e.RESEND_WEBHOOK_SECRET,
       cronHemlighet: e.CRON_SECRET,
+      granskareEpost: env.GRANSKARE_EPOST || null,
     };
   }
   return {
@@ -81,6 +84,7 @@ export function hamtaTjanster(env: Env = process.env): Tjanster {
     lankHemlighet: env.LANK_HEMLIGHET ?? "testlage-hemlighet",
     webhookHemlighet: null,
     cronHemlighet: null,
+    granskareEpost: env.GRANSKARE_EPOST || null,
   };
 }
 
@@ -106,9 +110,22 @@ export function sidaToken(kortId: string, hemlighet: string): string {
 }
 
 export function lasSidaToken(token: string, hemlighet: string): string | null {
+  return lasToken(token, (kortId) => sidaToken(kortId, hemlighet));
+}
+
+/** Token till granskningssidan. Bara ägaren får den, och den fungerar inte som sidtoken. */
+export function granskaToken(kortId: string, hemlighet: string): string {
+  return `${kortId}.${createHmac("sha256", hemlighet).update(`granska:${kortId}`).digest("base64url").slice(0, 32)}`;
+}
+
+export function lasGranskaToken(token: string, hemlighet: string): string | null {
+  return lasToken(token, (kortId) => granskaToken(kortId, hemlighet));
+}
+
+function lasToken(token: string, skapa: (kortId: string) => string): string | null {
   const [kortId, signatur] = token.split(".");
   if (!kortId || !signatur || !/^[a-z0-9]{10}$/.test(kortId)) return null;
-  const vantad = Buffer.from(sidaToken(kortId, hemlighet).split(".")[1]);
+  const vantad = Buffer.from(skapa(kortId).split(".")[1]);
   const given = Buffer.from(signatur);
   return given.length === vantad.length && timingSafeEqual(given, vantad) ? kortId : null;
 }

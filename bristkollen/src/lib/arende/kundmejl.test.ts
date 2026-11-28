@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { RESERV_TOLKNING } from "@/lib/ai/typer";
 import { kronorSpann } from "@/lib/format";
-import { kundMejl, mejlSvar, uppskattningText } from "./kundmejl";
+import { kundMejl, mejlGranskare, mejlSvar, uppskattningText } from "./kundmejl";
 import { exempelArende } from "./testdata";
 
 const LANK = "https://halvhyra.se/arende#abc";
 const a = exempelArende({ status: "skickad", skickad: "2026-12-01T09:00:00.000Z", skickadDatum: "2026-12-01" });
 
 describe("mejl till kunden", () => {
-  it.each(["skickad", "paminnelse1", "paminnelse2", "ingetSvar", "arAtgardad", "avslutat"] as const)(
+  it.each(["granskas", "avvisad", "skickad", "paminnelse1", "paminnelse2", "ingetSvar", "arAtgardad", "avslutat"] as const)(
     "%s har ämne, länk och hälsning",
     (typ) => {
       const m = kundMejl(typ, a, LANK, "2026-12-20");
@@ -59,5 +59,27 @@ describe("uppskattning", () => {
   it("ger null utan månadshyra eller när kalkylatorn inte kan räkna", () => {
     expect(uppskattningText({ ...avslutat, manadshyra: null }, "2027-01-02")).toBeNull();
     expect(uppskattningText({ ...avslutat, temperatur: null }, "2027-01-02")).toBeNull();
+  });
+});
+
+describe("granskning", () => {
+  it("berättar för kunden att vi går igenom anmälan och att det är bråttom", () => {
+    const m = kundMejl("granskas", a, LANK, "2026-12-01");
+    expect(m.amne).toBe("Vi går igenom din anmälan");
+    expect(m.text).toContain("Du får ett mejl när den är skickad.");
+    expect(m.text).toContain("Håll aldrig inne hyran");
+  });
+  it("skickar ägarens förklaring när anmälan avvisas", () => {
+    const m = kundMejl("avvisad", { ...a, avvisadOrsak: "Hyresvärdens adress verkar fel." }, LANK, "2026-12-01");
+    expect(m.amne).toBe("Vi kan inte skicka din anmälan");
+    expect(m.text).toContain("Hyresvärdens adress verkar fel.");
+    expect(m.text).toContain("/anmal");
+  });
+  it("ger granskaren allt som behövs och länken", () => {
+    const m = mejlGranskare(a, 2, "https://halvhyra.se/granska#abc");
+    expect(m.amne).toBe(`Ny anmälan att granska: ${a.amne}`);
+    for (const del of [a.kundNamn, a.kundEpost, a.hyresvardNamn, a.hyresvardEpost, "2 foton", "https://halvhyra.se/granska#abc", a.brevtext]) {
+      expect(m.text).toContain(del);
+    }
   });
 });

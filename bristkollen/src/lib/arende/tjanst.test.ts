@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lasSidaToken, sidaToken, skapaKortId, utskickLage } from "./tjanst";
+import { granskaToken, lasGranskaToken, lasSidaToken, sidaToken, skapaKortId, utskickLage } from "./tjanst";
 
 const SKARP = {
   RESEND_API_KEY: "re", UTSKICK_FRAN: "a@b.se", SUPABASE_URL: "https://x", SUPABASE_SECRET_KEY: "s",
@@ -28,5 +28,15 @@ describe("token och kortId", () => {
     expect(lasSidaToken(token, "annan")).toBeNull();
     expect(lasSidaToken(token.replace("abcde23456", "abcde23457"), "hemlis")).toBeNull();
     expect(lasSidaToken("skräp", "hemlis")).toBeNull();
+  });
+});
+
+describe("granskningslänk", () => {
+  it("går att läsa men kan inte användas som sidlänk, eller tvärtom", () => {
+    const g = granskaToken("abcde23456", "hemlis");
+    expect(lasGranskaToken(g, "hemlis")).toBe("abcde23456");
+    expect(lasGranskaToken(g, "annan")).toBeNull();
+    expect(lasSidaToken(g, "hemlis")).toBeNull();
+    expect(lasGranskaToken(sidaToken("abcde23456", "hemlis"), "hemlis")).toBeNull();
   });
 });

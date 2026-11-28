@@ -155,3 +155,11 @@ export const FOTO_MAX_ANTAL = 5;
 /** Vercel tar emot högst 4,5 MB per anrop. Webbläsaren skalar ner fotona innan, se skalaFoto.ts. */
 export const FOTO_MAX_TOTAL = 4 * 1024 * 1024;
 export const FOTO_TYPER = ["image/jpeg", "image/png", "image/webp"];
+
+/** Ägarens förklaring till kunden när ett ärende avvisas. */
+export function valideraAvvisning(varde: unknown): { ok: true; text: string } | { ok: false; fel: string } {
+  const text = typeof varde === "string" ? varde.replace(/\r\n/g, "\n").trim() : "";
+  if (text.length < 5) return { ok: false, fel: "Skriv en kort förklaring till kunden." };
+  if (text.length > 2000) return { ok: false, fel: "Förklaringen får vara högst 2 000 tecken." };
+  return { ok: true, text };
+}

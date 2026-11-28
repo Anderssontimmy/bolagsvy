@@ -5,7 +5,7 @@ import { hantera, taEmotSvar } from "./motor";
 import { exempelArende, falskEpost, testTjanster } from "./testdata";
 
 const BAS = "https://halvhyra.se";
-const BEKRAFTAD = { typ: "bekraftad" as const, nu: "2026-12-01T09:00:00.000Z", idag: "2026-12-01" };
+const BEKRAFTAD = { typ: "bekraftad" as const, nu: "2026-12-01T09:00:00.000Z", idag: "2026-12-01", granskning: false };
 
 async function medFoto(t: ReturnType<typeof testTjanster>) {
   const a = exempelArende();

@@ -25,7 +25,7 @@ describe("datum", () => {
 
 describe("bekräftad", () => {
   it("skickar anmälan, mejlar kunden och planerar påminnelsen", () => {
-    const steg = nastaSteg(exempelArende(), { typ: "bekraftad", nu: "2026-12-01T09:00:00.000Z", idag: SKICKAD });
+    const steg = nastaSteg(exempelArende(), { typ: "bekraftad", nu: "2026-12-01T09:00:00.000Z", idag: SKICKAD, granskning: false });
     expect(steg?.arende).toMatchObject({
       status: "skickad",
       skickad: "2026-12-01T09:00:00.000Z",
@@ -35,7 +35,7 @@ describe("bekräftad", () => {
     expect(steg?.atgarder).toEqual([{ typ: "skickaAnmalan" }, { typ: "mejlaKund", mejl: "skickad" }]);
   });
   it("går inte att bekräfta två gånger", () => {
-    expect(nastaSteg(skickat(), { typ: "bekraftad", nu: "x", idag: SKICKAD })).toBeNull();
+    expect(nastaSteg(skickat(), { typ: "bekraftad", nu: "x", idag: SKICKAD, granskning: false })).toBeNull();
   });
 });
 
@@ -116,5 +116,46 @@ describe("kunden", () => {
   });
   it("kan inte avsluta innan anmälan är skickad", () => {
     expect(nastaSteg(exempelArende(), { typ: "kundenAtgardad", datum: "2026-12-10", manadshyra: null })).toBeNull();
+  });
+});
+
+describe("granskning av ägaren", () => {
+  const bekraftad = (granskning: boolean) =>
+    nastaSteg(exempelArende(), { typ: "bekraftad", nu: "2026-12-01T09:00:00.000Z", idag: SKICKAD, granskning });
+  const vantar = () => bekraftad(true)!.arende;
+
+  it("väntar på granskning i stället för att skicka när granskning är påslagen", () => {
+    const steg = bekraftad(true);
+    expect(steg?.arende).toMatchObject({ status: "vantar_granskning", skickad: null, nastaPaminnelse: null });
+    expect(steg?.atgarder).toEqual([{ typ: "mejlaGranskare" }, { typ: "mejlaKund", mejl: "granskas" }]);
+  });
+  it("skickar anmälan när ägaren godkänner", () => {
+    const steg = nastaSteg(vantar(), { typ: "godkand", nu: "2026-12-01T13:00:00.000Z", idag: "2026-12-01" });
+    expect(steg?.arende).toMatchObject({
+      status: "skickad",
+      skickad: "2026-12-01T13:00:00.000Z",
+      skickadDatum: "2026-12-01",
+      nastaPaminnelse: "2026-12-08",
+    });
+    expect(steg?.atgarder).toEqual([{ typ: "skickaAnmalan" }, { typ: "mejlaKund", mejl: "skickad" }]);
+  });
+  it("meddelar kunden när ägaren avvisar", () => {
+    const steg = nastaSteg(vantar(), { typ: "avvisad", orsak: "Hyresvärdens adress verkar fel." });
+    expect(steg?.arende).toMatchObject({ status: "avvisad", avvisadOrsak: "Hyresvärdens adress verkar fel." });
+    expect(steg?.atgarder).toEqual([{ typ: "mejlaKund", mejl: "avvisad" }]);
+  });
+  it("kan bara godkänna eller avvisa en gång, och bara ärenden som väntar", () => {
+    const skickatArende = nastaSteg(vantar(), { typ: "godkand", nu: "x", idag: SKICKAD })!.arende;
+    expect(nastaSteg(skickatArende, { typ: "godkand", nu: "x", idag: SKICKAD })).toBeNull();
+    expect(nastaSteg(skickatArende, { typ: "avvisad", orsak: "Nej" })).toBeNull();
+    expect(nastaSteg(exempelArende(), { typ: "godkand", nu: "x", idag: SKICKAD })).toBeNull();
+  });
+  it("ignorerar svar, påminnelser och kundens åtgärder innan anmälan är skickad", () => {
+    const a = vantar();
+    expect(nastaSteg(a, { typ: "hyresvardSvarade", meddelandeId: "m" })).toBeNull();
+    expect(nastaSteg(a, { typ: "kundenSvarade", text: "Hej" })).toBeNull();
+    expect(nastaSteg(a, { typ: "dagligKontroll", idag: "2026-12-30" })?.atgarder).toEqual([]);
+    const avvisat = nastaSteg(a, { typ: "avvisad", orsak: "Nej" })!.arende;
+    expect(nastaSteg(avvisat, { typ: "hyresvardSvarade", meddelandeId: "m" })).toBeNull();
   });
 });

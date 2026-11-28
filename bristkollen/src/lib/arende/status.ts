@@ -8,7 +8,8 @@ export const PAMINNELSE_EFTER_DAGAR = 7;
 /** Dagar efter anmälan då vi frågar kunden om bristen är åtgärdad. */
 export const KUNDFRAGA_DAGAR = [14, 30] as const;
 
-export type ArendeStatus = "vantar_bekraftelse" | "skickad" | "besvarad" | "atgardad";
+/** vantar_granskning och avvisad används bara när ägaren granskar ärenden innan de skickas (GRANSKARE_EPOST). */
+export type ArendeStatus = "vantar_bekraftelse" | "vantar_granskning" | "avvisad" | "skickad" | "besvarad" | "atgardad";
 
 export type Arende = {
   id: string;
@@ -48,12 +49,25 @@ export type Arende = {
   kundfragor: number;
   atgardad: string | null;
   manadshyra: number | null;
+  /** Ägarens förklaring till kunden när ärendet avvisas. */
+  avvisadOrsak: string | null;
 };
 
-export type KundMejl = "skickad" | "paminnelse1" | "paminnelse2" | "ingetSvar" | "arAtgardad" | "avslutat";
+export type KundMejl =
+  | "granskas"
+  | "avvisad"
+  | "skickad"
+  | "paminnelse1"
+  | "paminnelse2"
+  | "ingetSvar"
+  | "arAtgardad"
+  | "avslutat";
 
 export type Handelse =
-  | { typ: "bekraftad"; nu: string; idag: string }
+  /** granskning: ägaren vill gå igenom ärendet innan det skickas till hyresvärden. */
+  | { typ: "bekraftad"; nu: string; idag: string; granskning: boolean }
+  | { typ: "godkand"; nu: string; idag: string }
+  | { typ: "avvisad"; orsak: string }
   | { typ: "hyresvardSvarade"; meddelandeId: string }
   | { typ: "kundenSvarade"; text: string }
   | { typ: "kundenAtgardad"; datum: string; manadshyra: number | null }
@@ -63,12 +77,15 @@ export type Atgard =
   | { typ: "skickaAnmalan" }
   | { typ: "skickaPaminnelse"; nummer: 1 | 2 }
   | { typ: "skickaKundsvar"; text: string }
+  | { typ: "mejlaGranskare" }
   | { typ: "mejlaKund"; mejl: KundMejl }
   | { typ: "mejlaKundOmSvar"; meddelandeId: string };
 
 export type Steg = { arende: Arende; atgarder: Atgard[] };
 
 const OPPEN: readonly ArendeStatus[] = ["skickad", "besvarad"];
+/** Anmälan har gått till hyresvärden. */
+const SKICKAD: readonly ArendeStatus[] = ["skickad", "besvarad", "atgardad"];
 
 export function plusDagar(datum: string, dagar: number): string {
   const d = new Date(`${datum}T00:00:00Z`);
@@ -85,18 +102,21 @@ export function nastaSteg(a: Arende, h: Handelse): Steg | null {
   switch (h.typ) {
     case "bekraftad":
       if (a.status !== "vantar_bekraftelse") return null;
-      return {
-        arende: {
-          ...a,
-          status: "skickad",
-          skickad: h.nu,
-          skickadDatum: h.idag,
-          nastaPaminnelse: plusDagar(h.idag, PAMINNELSE_EFTER_DAGAR),
-        },
-        atgarder: [{ typ: "skickaAnmalan" }, { typ: "mejlaKund", mejl: "skickad" }],
-      };
+      if (h.granskning) {
+        return {
+          arende: { ...a, status: "vantar_granskning" },
+          atgarder: [{ typ: "mejlaGranskare" }, { typ: "mejlaKund", mejl: "granskas" }],
+        };
+      }
+      return skicka(a, h.nu, h.idag);
+    case "godkand":
+      if (a.status !== "vantar_granskning") return null;
+      return skicka(a, h.nu, h.idag);
+    case "avvisad":
+      if (a.status !== "vantar_granskning") return null;
+      return { arende: { ...a, status: "avvisad", avvisadOrsak: h.orsak }, atgarder: [{ typ: "mejlaKund", mejl: "avvisad" }] };
     case "hyresvardSvarade":
-      if (a.status === "vantar_bekraftelse") return null;
+      if (!SKICKAD.includes(a.status)) return null;
       return {
         arende: a.status === "atgardad" ? a : { ...a, status: "besvarad", nastaPaminnelse: null },
         atgarder: [{ typ: "mejlaKundOmSvar", meddelandeId: h.meddelandeId }],
@@ -113,6 +133,19 @@ export function nastaSteg(a: Arende, h: Handelse): Steg | null {
     case "dagligKontroll":
       return dagligKontroll(a, h.idag);
   }
+}
+
+function skicka(a: Arende, nu: string, idag: string): Steg {
+  return {
+    arende: {
+      ...a,
+      status: "skickad",
+      skickad: nu,
+      skickadDatum: idag,
+      nastaPaminnelse: plusDagar(idag, PAMINNELSE_EFTER_DAGAR),
+    },
+    atgarder: [{ typ: "skickaAnmalan" }, { typ: "mejlaKund", mejl: "skickad" }],
+  };
 }
 
 function dagligKontroll(a: Arende, idag: string): Steg {

@@ -58,6 +58,7 @@ export function exempelArende(over: Partial<Arende> = {}): Arende {
     kundfragor: 0,
     atgardad: null,
     manadshyra: null,
+    avvisadOrsak: null,
     ...over,
   };
 }
@@ -87,6 +88,7 @@ export function testTjanster(over: Partial<AktivaTjanster> = {}): AktivaTjanster
     lankHemlighet: "hemlis",
     webhookHemlighet: null,
     cronHemlighet: null,
+    granskareEpost: null,
     ...over,
   };
 }
