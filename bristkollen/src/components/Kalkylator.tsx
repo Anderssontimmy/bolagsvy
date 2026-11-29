@@ -492,7 +492,7 @@ function Resultat({
         <Rad term="Brist">{r.rad.namn}</Rad>
         <Rad term="Procent av månadshyran">
           {procentSpann(r.procent)}
-          {r.yta && ` (${decimal(r.yta.obrukbar)} av ${decimal(r.yta.total)} kvm går inte att använda)`} (utkast)
+          {r.yta && ` (${decimal(r.yta.obrukbar)} av ${decimal(r.yta.total)} kvm går inte att använda)`}
         </Rad>
         <Rad term="Antal dagar">
           {dagText}, från {datumText(r.fran)} till {r.pagaende ? `i dag (${datumText(r.till)})` : datumText(r.till)}

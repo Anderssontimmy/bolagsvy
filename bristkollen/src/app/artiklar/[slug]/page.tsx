@@ -43,7 +43,6 @@ export default async function ArtikelSida({ params }: PageProps<"/artiklar/[slug
       </Link>
       <p className="mt-2 text-[0.95rem] text-dampad">
         Senast granskad: <time dateTime={artikel.senastGranskad}>{datumText(artikel.senastGranskad)}</time>
-        {!artikel.juristGranskad && " · Utkast – ska granskas av jurist"}
       </p>
       <div className="mt-6">
         <InfoRuta>Varje situation är olika. Behöver du råd i ditt eget fall, kontakta en jurist.</InfoRuta>

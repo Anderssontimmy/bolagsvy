@@ -30,7 +30,7 @@ export function minnesFiler(minne: FilMinne = (globalt.__filMinne ??= new Map())
   };
 }
 
-export function supabaseFiler(url: string, nyckel: string, bucket = "bilagor", fetchFn: typeof fetch = fetch): FilLagring {
+export function supabaseFiler(url: string, nyckel: string, bucket = "halvhyra-bilagor", fetchFn: typeof fetch = fetch): FilLagring {
   const bas = `${url.replace(/\/$/, "")}/storage/v1`;
   const auth = { apikey: nyckel, Authorization: `Bearer ${nyckel}` };
   const sti = (s: string) => s.split("/").map(encodeURIComponent).join("/");

@@ -36,3 +36,40 @@ describe("inkommande mejl", () => {
     });
   });
 });
+
+describe("mejl till hej@ och andra adresser", () => {
+  function falskResend(fran: string) {
+    const skickat: Record<string, unknown>[] = [];
+    const spion = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      const adress = String(url);
+      if (adress.includes("/emails/receiving/")) {
+        return Response.json({ id: "e1", from: fran, to: ["hej@halvhyra.se"], cc: [], received_for: [], subject: "Fråga om\r\nhyran", text: "Hej! Hur funkar det?", html: null });
+      }
+      if (adress === "https://api.resend.com/emails") {
+        skickat.push(JSON.parse(String(init?.body)));
+        return Response.json({ id: "skickat-1" });
+      }
+      return new Response("okänd", { status: 500 });
+    });
+    return { skickat, spion };
+  }
+  const tillHej = () => signerat(JSON.stringify({ type: "email.received", data: { email_id: "e1", to: ["hej@halvhyra.se"] } }));
+
+  it("skickas vidare till ägaren med svar till avsändaren", async () => {
+    Object.entries({ ...SKARP, GRANSKARE_EPOST: "agare@exempel.se" }).forEach(([k, v]) => vi.stubEnv(k, v));
+    const { skickat, spion } = falskResend("kund@exempel.se");
+    expect((await POST(tillHej())).status).toBe(200);
+    expect(skickat).toHaveLength(1);
+    expect(skickat[0]).toMatchObject({ to: ["agare@exempel.se"], reply_to: ["kund@exempel.se"] });
+    expect(skickat[0].subject).toBe("Till hej@halvhyra.se: Fråga om hyran");
+    expect(skickat[0].text).toContain("Hej! Hur funkar det?");
+    spion.mockRestore();
+  });
+  it("skickar aldrig vidare mejl från vår egen domän (skydd mot slingor)", async () => {
+    Object.entries({ ...SKARP, GRANSKARE_EPOST: "agare@exempel.se" }).forEach(([k, v]) => vi.stubEnv(k, v));
+    const { skickat, spion } = falskResend("anmalan@halvhyra.se");
+    expect((await POST(tillHej())).status).toBe(200);
+    expect(skickat).toHaveLength(0);
+    spion.mockRestore();
+  });
+});

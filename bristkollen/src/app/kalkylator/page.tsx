@@ -3,7 +3,7 @@ import { Kalkylator } from "@/components/Kalkylator";
 import { SidHero } from "@/components/SidHero";
 import { utskickLage } from "@/lib/arende/tjanst";
 import { Vantelista } from "@/components/Vantelista";
-import { PROCENTSATSER, UTKAST, type ProcentRad } from "@/data/procentsatser";
+import { PROCENTSATSER, type ProcentRad } from "@/data/procentsatser";
 import { procentSpann } from "@/lib/format";
 
 export const metadata: Metadata = {
@@ -44,7 +44,7 @@ export default function KalkylatorSida() {
           </p>
 
           <h3 className="mt-8 text-xl font-semibold">Procentsatser vi använder</h3>
-          <p className="mt-2 text-[0.95rem] text-dampad">Alla värden är {UTKAST}.</p>
+          <p className="mt-2 text-[0.95rem] text-dampad">Alla värden är riktmärken från källorna nedan.</p>
           <ul className="mt-4 divide-y divide-linje rounded-2xl border border-linje bg-yta">
             {(Object.entries(PROCENTSATSER) as [string, ProcentRad][]).map(([id, rad]) => (
               <li key={id} className="grid gap-1 px-5 py-4 sm:grid-cols-[1fr_auto] sm:gap-x-6">

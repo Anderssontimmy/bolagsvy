@@ -55,7 +55,7 @@ export function supabaseLagring(
   return {
     namn: "supabase",
     async spara(post) {
-      const svar = await fetchFn(`${bas}/rest/v1/vantelista?on_conflict=epost`, {
+      const svar = await fetchFn(`${bas}/rest/v1/halvhyra_vantelista?on_conflict=epost`, {
         method: "POST",
         headers: {
           // Fungerar både med nya hemliga nycklar (sb_secret_…) och äldre service_role-nycklar.

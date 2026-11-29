@@ -47,6 +47,8 @@ export type AktivaTjanster = {
   cronHemlighet: string | null;
   /** Satt (GRANSKARE_EPOST): ägaren går igenom varje ärende innan det skickas till hyresvärden. */
   granskareEpost: string | null;
+  /** Mejl till andra adresser på svardomänen (t.ex. hej@) skickas vidare hit. KONTAKT_TILL, annars GRANSKARE_EPOST. */
+  kontaktTill: string | null;
 };
 
 export type Tjanster = AktivaTjanster | { lage: "av" };
@@ -70,6 +72,7 @@ export function hamtaTjanster(env: Env = process.env): Tjanster {
       webhookHemlighet: e.RESEND_WEBHOOK_SECRET,
       cronHemlighet: e.CRON_SECRET,
       granskareEpost: env.GRANSKARE_EPOST || null,
+      kontaktTill: env.KONTAKT_TILL || env.GRANSKARE_EPOST || null,
     };
   }
   return {
@@ -85,6 +88,7 @@ export function hamtaTjanster(env: Env = process.env): Tjanster {
     webhookHemlighet: null,
     cronHemlighet: null,
     granskareEpost: env.GRANSKARE_EPOST || null,
+    kontaktTill: env.KONTAKT_TILL || env.GRANSKARE_EPOST || null,
   };
 }
 

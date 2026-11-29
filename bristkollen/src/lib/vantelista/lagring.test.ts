@@ -24,7 +24,7 @@ describe("supabaseLagring", () => {
 
     expect(fetchFn).toHaveBeenCalledOnce();
     const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe("https://xyz.supabase.co/rest/v1/vantelista?on_conflict=epost");
+    expect(url).toBe("https://xyz.supabase.co/rest/v1/halvhyra_vantelista?on_conflict=epost");
     expect(init.method).toBe("POST");
     expect(init.headers).toMatchObject({
       apikey: "hemlig",

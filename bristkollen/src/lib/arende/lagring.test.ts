@@ -62,25 +62,25 @@ describe("supabaseLagring", () => {
   it("sparar ärendet med snake_case", async () => {
     const { anrop, l } = falsk(null);
     await l.skapa(exempelArende());
-    expect(anrop[0].url).toBe("https://p.supabase.co/rest/v1/arende");
+    expect(anrop[0].url).toBe("https://p.supabase.co/rest/v1/halvhyra_arende");
     expect(anrop[0].body).toMatchObject({ kort_id: "abcde23456", brev_sha256: "brev-sha", inget_svar_meddelat: false });
   });
   it("hämtar via kortId och gör om till camelCase", async () => {
     const { anrop, l } = falsk([{ id: "1", kort_id: "abcde23456", skickad_datum: "2026-12-01" }]);
     const a = await l.hamtaViaKortId("abcde23456");
-    expect(anrop[0].url).toBe("https://p.supabase.co/rest/v1/arende?kort_id=eq.abcde23456&select=*&limit=1");
+    expect(anrop[0].url).toBe("https://p.supabase.co/rest/v1/halvhyra_arende?kort_id=eq.abcde23456&select=*&limit=1");
     expect(a).toMatchObject({ kortId: "abcde23456", skickadDatum: "2026-12-01" });
   });
   it("känner igen dubbletter när inget kommer tillbaka", async () => {
     const { anrop, l } = falsk([]);
     expect(await l.laggTillMeddelande(meddelande())).toBe("dubblett");
-    expect(anrop[0].url).toContain("/meddelande?on_conflict=leverantor_id");
+    expect(anrop[0].url).toContain("/halvhyra_meddelande?on_conflict=leverantor_id");
     expect(anrop[0].prefer).toBe("resolution=ignore-duplicates,return=representation");
   });
   it("uppdaterar med PATCH och kastar vid fel", async () => {
     const { anrop, l } = falsk(null);
     await l.uppdatera("id-1", { status: "besvarad" });
-    expect(anrop[0]).toMatchObject({ method: "PATCH", url: "https://p.supabase.co/rest/v1/arende?id=eq.id-1", body: { status: "besvarad" } });
+    expect(anrop[0]).toMatchObject({ method: "PATCH", url: "https://p.supabase.co/rest/v1/halvhyra_arende?id=eq.id-1", body: { status: "besvarad" } });
     const trasig = supabaseLagring("https://p.supabase.co", "k", (async () => new Response("", { status: 500 })) as unknown as typeof fetch);
     await expect(trasig.aktiva()).rejects.toThrow(/500/);
   });

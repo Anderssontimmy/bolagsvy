@@ -89,6 +89,7 @@ export function testTjanster(over: Partial<AktivaTjanster> = {}): AktivaTjanster
     webhookHemlighet: null,
     cronHemlighet: null,
     granskareEpost: null,
+    kontaktTill: null,
     ...over,
   };
 }

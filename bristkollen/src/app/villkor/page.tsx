@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 export default function Villkor() {
   return (
-    <Textsida titel="Villkor" utkast uppdaterad="2026-11-25">
+    <Textsida titel="Villkor" uppdaterad="2026-11-25">
       <Innehall />
     </Textsida>
   );
