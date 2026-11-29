@@ -39,6 +39,10 @@ export async function POST(request: Request) {
 
   if (!kortId) {
     if (!t.kontaktTill || !t.epost) return ok();
+    // Webhooken gäller hela Resend-kontot: skicka bara vidare mejl till våra egna adresser.
+    const vara = [t.svarDoman.toLowerCase(), brand.domän];
+    const tillOss = [...(d.to ?? []), ...(d.cc ?? [])].some((adress) => vara.some((doman) => adress.toLowerCase().endsWith(`@${doman}`)));
+    if (!tillOss) return ok();
     try {
       await vidarebefordra(t.mottagning, t.epost, t.fran, t.kontaktTill, t.svarDoman, emailId);
       return ok();

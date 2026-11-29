@@ -73,3 +73,12 @@ describe("mejl till hej@ och andra adresser", () => {
     spion.mockRestore();
   });
 });
+
+it("skickar inte vidare mejl till andra domäner på samma Resend-konto", async () => {
+  Object.entries({ ...SKARP, GRANSKARE_EPOST: "agare@exempel.se" }).forEach(([k, v]) => vi.stubEnv(k, v));
+  const spion = vi.spyOn(globalThis, "fetch");
+  const body = JSON.stringify({ type: "email.received", data: { email_id: "e2", to: ["hej@markportfolio.se"] } });
+  expect((await POST(signerat(body))).status).toBe(200);
+  expect(spion).not.toHaveBeenCalled();
+  spion.mockRestore();
+});
