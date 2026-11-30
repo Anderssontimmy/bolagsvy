@@ -3,7 +3,7 @@ import type { Mejl } from "@/lib/epost";
 import type { Betalningsrad } from "@/lib/arende/lagring";
 import { exempelArende, falskEpost, testBetalning, testTjanster } from "@/lib/arende/testdata";
 import { aterbetala, kvarAttAterbetala, skickaAterbetalning } from "./aterbetalning";
-import type { StripeAnrop } from "./stripe";
+import type { StripeAnrop, StripeKlient } from "./stripe";
 
 const BAS = "https://halvhyra.se";
 const a = exempelArende({ status: "skickad", pris: 900, betald: "2026-12-02T10:00:00.000Z" });
@@ -47,11 +47,19 @@ describe("aterbetala", () => {
     expect(await aterbetala(t, a, { orsak: "utgatt", belopp: "resten" }, BAS)).toBeNull();
     expect(logg).toHaveLength(1);
   });
-  it("gör ingenting utan betalning eller när betalning är av", async () => {
+  it("gör ingenting utan betalning, eller när betalning är av och ärendet inte är betalt", async () => {
     const { t, logg } = await med([]);
     expect(await aterbetala(t, a, { orsak: "nej", belopp: "resten" }, BAS)).toBeNull();
-    expect(await aterbetala({ ...t, betalning: null }, a, { orsak: "nej", belopp: "resten" }, BAS)).toBeNull();
+    expect(await aterbetala({ ...t, betalning: null }, { ...a, betald: null }, { orsak: "nej", belopp: "resten" }, BAS)).toBeNull();
     expect(logg).toEqual([]);
+  });
+  it("kastar när betalning är av men ärendet är betalt, så att inget besked sparas utan återbetalning", async () => {
+    const { t, logg } = await med([rad({})]);
+    await expect(aterbetala({ ...t, betalning: null }, a, { orsak: "nej", belopp: "resten" }, BAS)).rejects.toThrow(
+      "Betalning är avstängd men ärendet är betalt",
+    );
+    expect(logg).toEqual([]);
+    expect((await t.lagring.betalningar(a.id)).filter((b) => b.typ === "aterbetalning")).toEqual([]);
   });
   it("misslyckas Stripe: raden blir misslyckad och ägaren får ett mejl", async () => {
     const { t, skickat } = await med([rad({})], (x) => x.typ === "aterbetalning");
@@ -78,15 +86,90 @@ describe("aterbetala", () => {
     expect(await skickaAterbetalning(t, a, misslyckad, BAS, true)).toMatchObject({ status: "klar", stripeId: "re_gammal" });
     expect(logg).toEqual([]);
   });
-  it("en dubblett vars rad inte är klar skickas nu, utan att en ny rad skapas", async () => {
+  it("en dubblett vars rad är misslyckad skickas nu, efter en sökning hos Stripe, utan att en ny rad skapas", async () => {
+    const { t, logg } = await med([
+      rad({}),
+      rad({ id: "r7", typ: "aterbetalning", belopp: 300, orsak: "mellanskillnad", stripeId: null, status: "misslyckad" }),
+    ]);
+    const r = await aterbetala(t, a, { orsak: "mellanskillnad", belopp: 300 }, BAS);
+    expect(r).toMatchObject({ id: "r7", status: "klar" });
+    expect(logg).toMatchObject([{ typ: "aterbetalning", in_: { nyckel: "aterbetalning-r7", belopp: 300, forsok: rad({}).uppdaterad } }]);
+    expect((await t.lagring.betalningar(a.id)).filter((b) => b.typ === "aterbetalning")).toHaveLength(1);
+  });
+  it("en dubblett som redan finns hos Stripe skickas inte en gång till", async () => {
+    const { t, logg } = await med(
+      [rad({}), rad({ id: "r7", typ: "aterbetalning", belopp: 300, orsak: "mellanskillnad", stripeId: null, status: "misslyckad" })],
+      undefined,
+      new Map([["aterbetalning-r7", "re_gammal"]]),
+    );
+    expect(await aterbetala(t, a, { orsak: "mellanskillnad", belopp: 300 }, BAS)).toMatchObject({ id: "r7", status: "klar", stripeId: "re_gammal" });
+    expect(logg).toEqual([]);
+  });
+  it("en dubblett vars rad väntar (kan vara på väg i ett annat anrop) skickas inte, den tas av nattjobbet", async () => {
     const { t, logg } = await med([
       rad({}),
       rad({ id: "r7", typ: "aterbetalning", belopp: 300, orsak: "mellanskillnad", stripeId: null, status: "vantar" }),
     ]);
-    const r = await aterbetala(t, a, { orsak: "mellanskillnad", belopp: 300 }, BAS);
-    expect(r).toMatchObject({ id: "r7", status: "klar" });
-    expect(logg).toMatchObject([{ typ: "aterbetalning", in_: { nyckel: "aterbetalning-r7", belopp: 300 } }]);
+    expect(await aterbetala(t, a, { orsak: "mellanskillnad", belopp: 300 }, BAS)).toBeNull();
+    expect(logg).toEqual([]);
+    expect((await t.lagring.betalningar(a.id)).filter((b) => b.typ === "aterbetalning")).toMatchObject([{ id: "r7", status: "vantar" }]);
+  });
+  it("två anrop samtidigt (dubbelklick): bara ett når Stripe, även när Stripe är långsamt", async () => {
+    const anrop: string[] = [];
+    let slapp!: () => void;
+    const vantan = new Promise<void>((klart) => (slapp = klart));
+    const stripe: StripeKlient = {
+      async skapaSession() {
+        throw new Error("oväntat");
+      },
+      async hittaAterbetalning() {
+        return null;
+      },
+      async aterbetala(in_) {
+        anrop.push(in_.nyckel);
+        await vantan;
+        return { id: "re_1", status: "succeeded" };
+      },
+    };
+    const { t } = await med([rad({})]);
+    const tt = { ...t, betalning: { ...testBetalning(), stripe } };
+    const forsta = aterbetala(tt, a, { orsak: "mellanskillnad", belopp: 300 }, BAS);
+    await new Promise((klart) => setTimeout(klart, 0)); // släpp fram allt som kan köras, tills första anropet väntar på Stripe
+    expect(anrop).toHaveLength(1);
+    const andra = aterbetala(tt, a, { orsak: "mellanskillnad", belopp: 300 }, BAS);
+    await new Promise((klart) => setTimeout(klart, 0));
+    slapp();
+    const [r1, r2] = await Promise.all([forsta, andra]);
+    expect(r2).toBeNull();
+    expect(r1).toMatchObject({ status: "klar", stripeId: "re_1" });
+    expect(anrop).toHaveLength(1);
     expect((await t.lagring.betalningar(a.id)).filter((b) => b.typ === "aterbetalning")).toHaveLength(1);
+  });
+  it("Stripe lyckas men raden kan inte sparas som klar: felet kastas, raden förblir väntande och ägaren mejlas inte", async () => {
+    const redan = new Map<string, string>();
+    const { t, logg, skickat } = await med(
+      [rad({}), rad({ id: "r9", typ: "aterbetalning", belopp: 900, orsak: "nej", stripeId: null, status: "vantar" })],
+      undefined,
+      redan,
+    );
+    const trasig = {
+      ...t,
+      lagring: {
+        ...t.lagring,
+        uppdateraBetalning: async (id: string, andring: Partial<Betalningsrad>) => {
+          if (andring.status === "klar") throw new Error("Supabase svarade 503");
+          return t.lagring.uppdateraBetalning(id, andring);
+        },
+      },
+    };
+    const vantande = (await t.lagring.betalningar(a.id)).find((b) => b.id === "r9")!;
+    await expect(skickaAterbetalning(trasig, a, vantande, BAS)).rejects.toThrow("503");
+    expect(logg).toHaveLength(1);
+    expect((await t.lagring.betalningar(a.id)).find((b) => b.id === "r9")?.status).toBe("vantar");
+    expect(skickat).toEqual([]);
+    // Nattjobbet: sökningen hos Stripe hittar återbetalningen, så ingen ny görs, och raden blir klar.
+    expect(await skickaAterbetalning(t, a, vantande, BAS, true)).toMatchObject({ status: "klar", stripeId: "re_test_1" });
+    expect(logg).toHaveLength(1);
   });
   it("dubbelbetalning: betalar tillbaka just den betalningen", async () => {
     const { t, logg } = await med([rad({})]);

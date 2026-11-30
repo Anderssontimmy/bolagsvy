@@ -196,4 +196,10 @@ create index if not exists halvhyra_betalning_misslyckad on public.halvhyra_beta
 -- Varje sorts återbetalning (utom för dubbelbetalningar) kan bara göras en gång per ärende.
 create unique index if not exists halvhyra_betalning_en_aterbetalning on public.halvhyra_betalning (arende_id, orsak)
   where typ = 'aterbetalning' and orsak <> 'dubbel';
+-- En dubbelbetalning återbetalas bara en gång.
+create unique index if not exists halvhyra_betalning_en_dubbel_aterbetalning on public.halvhyra_betalning (stripe_betalning)
+  where typ = 'aterbetalning' and orsak = 'dubbel';
+-- Bara en betalning per ärende räknas som ärendets egen (orsak null). Fler blir dubbelbetalningar.
+create unique index if not exists halvhyra_betalning_en_betalning on public.halvhyra_betalning (arende_id)
+  where typ = 'betalning' and orsak is null;
 alter table public.halvhyra_betalning enable row level security;

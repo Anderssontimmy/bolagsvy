@@ -85,9 +85,26 @@ describe("minnesLagring", () => {
     expect(await l.laggTillBetalning(ater("r1", "nej"))).toBe("ny");
     expect(await l.laggTillBetalning(ater("r2", "nej"))).toBe("dubblett");
     expect(await l.laggTillBetalning(ater("r3", "manuell"))).toBe("ny");
-    expect(await l.laggTillBetalning(ater("r4", "dubbel"))).toBe("ny");
-    expect(await l.laggTillBetalning(ater("r5", "dubbel"))).toBe("ny");
+    expect(await l.laggTillBetalning({ ...ater("r4", "dubbel"), stripeBetalning: "pi_4" })).toBe("ny");
+    expect(await l.laggTillBetalning({ ...ater("r5", "dubbel"), stripeBetalning: "pi_5" })).toBe("ny");
     expect(await l.laggTillBetalning({ ...ater("r6", "nej"), arendeId: "annat-arende" })).toBe("ny");
+  });
+  it("en dubbelbetalning återbetalas bara en gång, per betalning hos Stripe", async () => {
+    const l = minnesLagring(tomtMinne());
+    const dubbel = (id: string, stripeBetalning: string, arendeId = exempelArende().id) =>
+      betalning({ id, arendeId, typ: "aterbetalning", stripeId: null, status: "vantar", orsak: "dubbel", stripeBetalning });
+    expect(await l.laggTillBetalning(dubbel("r1", "pi_2"))).toBe("ny");
+    expect(await l.laggTillBetalning(dubbel("r2", "pi_2"))).toBe("dubblett");
+    expect(await l.laggTillBetalning(dubbel("r3", "pi_3"))).toBe("ny");
+    // Samma betalning i ett annat ärende är samma betalning hos Stripe: indexet gäller över alla ärenden.
+    expect(await l.laggTillBetalning(dubbel("r4", "pi_2", "annat-arende"))).toBe("dubblett");
+  });
+  it("bara en betalning per ärende räknas som ärendets egen, fler är dubbelbetalningar", async () => {
+    const l = minnesLagring(tomtMinne());
+    expect(await l.laggTillBetalning(betalning())).toBe("ny");
+    expect(await l.laggTillBetalning(betalning({ id: "b2", stripeId: "cs_2", stripeBetalning: "pi_2" }))).toBe("dubblett");
+    expect(await l.laggTillBetalning(betalning({ id: "b3", stripeId: "cs_3", stripeBetalning: "pi_3", orsak: "dubbel" }))).toBe("ny");
+    expect(await l.laggTillBetalning(betalning({ id: "b4", stripeId: "cs_4", stripeBetalning: "pi_4", arendeId: "annat-arende" }))).toBe("ny");
   });
   it("behåller betalningarna när ärendet raderas, utan koppling till ärendet", async () => {
     const minne = tomtMinne();

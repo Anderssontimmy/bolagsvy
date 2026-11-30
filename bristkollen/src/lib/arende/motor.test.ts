@@ -253,6 +253,89 @@ describe("betalning, krav och återbetalning", () => {
     expect(skickat[0]).toMatchObject({ till: [AGARE] });
     expect(skickat[0].amne).toMatch(/^Krav att granska: /);
     expect(skickat[0].text).toContain(`${BAS}/granska#fghjk23456.`);
+    // Ägarens svar på mejlet ska aldrig gå till kunden.
+    expect(skickat[0].svarTill).toBeUndefined();
+  });
+  it("varningen innan garantin går ut måste gå iväg innan den sparas som skickad", async () => {
+    const skickatAgare = (m: Mejl) => m.till[0] === AGARE;
+    const arende = () =>
+      exempelArende({
+        ...betaltSkickat(),
+        status: "skickad",
+        atgardad: null,
+        kravStatus: "skickat",
+        kravBelopp: 3150,
+        kravSkickad: "2027-01-03",
+        garantiSlut: "2027-03-04",
+        garantiVarnad: false,
+      });
+    const handelse = { typ: "dagligKontroll" as const, idag: "2027-02-25", nu: "2027-02-25T06:00:00.000Z" };
+
+    const fel = testTjanster({ epost: falskEpost([], skickatAgare), granskareEpost: AGARE, betalning: testBetalning() });
+    await fel.lagring.skapa(arende());
+    await expect(hantera(fel, arende(), handelse, BAS)).rejects.toThrow();
+    expect((await fel.lagring.hamtaViaId(arende().id))?.garantiVarnad).toBe(false);
+
+    const skickat: Mejl[] = [];
+    const ok = testTjanster({ epost: falskEpost(skickat), granskareEpost: AGARE, betalning: testBetalning() });
+    await ok.lagring.skapa(arende());
+    expect((await hantera(ok, arende(), handelse, BAS))?.garantiVarnad).toBe(true);
+    expect((await ok.lagring.hamtaViaId(arende().id))?.garantiVarnad).toBe(true);
+    const varning = skickat.find((m) => m.till[0] === AGARE)!;
+    expect(varning.text).toContain(`${BAS}/granska#abcde23456.`);
+    expect(varning.svarTill).toBeUndefined();
+  });
+  it("återbetalningen görs före utskicket till hyresvärden, så att ett fel där inte stoppar den", async () => {
+    const skickat: Mejl[] = [];
+    const logg: StripeAnrop[] = [];
+    const t = testTjanster({
+      epost: falskEpost(skickat, (m) => m.idempotensnyckel.startsWith("paminnelse-")),
+      granskareEpost: AGARE,
+      betalning: testBetalning(logg),
+    });
+    // Dag 60: garantin går ut (återbetalning) samma dag som en påminnelse till hyresvärden ska skickas.
+    const a = exempelArende({
+      ...betaltSkickat(),
+      status: "skickad",
+      atgardad: null,
+      nastaPaminnelse: "2027-01-10",
+      kravStatus: "skickat",
+      kravBelopp: 3150,
+      kravSkickad: "2027-01-03",
+      garantiSlut: "2027-03-04",
+    });
+    await t.lagring.skapa(a);
+    await t.lagring.laggTillBetalning({
+      id: "b1", arendeId: a.id, kortId: a.kortId, typ: "betalning", belopp: 900, orsak: null, stripeId: "cs_1",
+      stripeBetalning: "pi_1", status: "klar", skapad: "2026-12-01T08:00:00.000Z", uppdaterad: "2026-12-01T08:00:00.000Z",
+    });
+    await expect(hantera(t, a, { typ: "dagligKontroll", idag: "2027-03-04", nu: "2027-03-04T06:00:00.000Z" }, BAS)).rejects.toThrow();
+    expect(logg).toMatchObject([{ typ: "aterbetalning", in_: { betalning: "pi_1", belopp: 900 } }]);
+  });
+  it("skickar aldrig anmälan eller krav en andra gång, även om Resends 24 timmar har gått", async () => {
+    const skickat: Mejl[] = [];
+    const t = testTjanster({ epost: falskEpost(skickat), granskareEpost: AGARE, betalning: testBetalning() });
+    const betald = exempelArende({ status: "vantar_betalning", pris: 600, prisSatt: "2026-12-01", betalaSenast: "2026-12-15", betald: "2026-12-02T08:00:00.000Z" });
+    await t.lagring.skapa(betald);
+    await t.lagring.laggTillMeddelande({
+      id: "m1", arendeId: betald.id, riktning: "ut", typ: "anmalan", fran: "x", till: betald.hyresvardEpost, kopia: null, amne: betald.amne,
+      text: betald.brevtext, sha256: "s", leverantorId: "e-0", aiSammanfattning: null, aiKategori: null, aiFraga: null, skapad: "2026-12-02T08:01:00.000Z",
+    });
+    const efter = await hantera(t, betald, { typ: "betald", nu: "2026-12-05T08:00:00.000Z", idag: "2026-12-05" }, BAS);
+    expect(efter?.status).toBe("skickad");
+    expect(skickat.some((m) => m.till.includes(betald.hyresvardEpost))).toBe(false);
+    expect(await t.lagring.meddelanden(betald.id)).toHaveLength(1);
+
+    const { t: t2, a } = await tjanster();
+    await t2.lagring.laggTillMeddelande({
+      id: "m2", arendeId: a.id, riktning: "ut", typ: "krav", fran: "x", till: a.hyresvardEpost, kopia: null, amne: "Krav",
+      text: "Krav", sha256: "s", leverantorId: "e-9", aiSammanfattning: null, aiKategori: null, aiFraga: null, skapad: "2027-01-03T08:00:00.000Z",
+    });
+    const sparat: Mejl[] = [];
+    const t3 = { ...t2, epost: falskEpost(sparat) };
+    expect((await hantera(t3, a, { typ: "kravGodkant", belopp: 3150, idag: "2027-01-04" }, BAS))?.kravStatus).toBe("skickat");
+    expect(sparat.some((m) => m.till.includes(a.hyresvardEpost))).toBe(false);
+    expect(await t2.lagring.meddelanden(a.id)).toHaveLength(1);
   });
   it("betalningslänken i mejlet leder till /betala", async () => {
     const skickat: Mejl[] = [];

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Mejl } from "@/lib/epost";
+import type { Betalningsrad } from "@/lib/arende/lagring";
+import type { Arende } from "@/lib/arende/status";
 import { exempelArende, falskEpost, testBetalning, testTjanster } from "@/lib/arende/testdata";
+import { kvarAttAterbetala } from "./aterbetalning";
 import { taEmotBetalning } from "./betalning";
 import type { StripeAnrop } from "./stripe";
 
@@ -60,5 +63,86 @@ describe("taEmotBetalning", () => {
     const { t, a } = await med({ ...vantar(), status: "obetald" });
     expect(await taEmotBetalning(t, a, BETALNING, BAS)).toBe("ny");
     expect((await t.lagring.hamtaViaId(a.id))?.status).toBe("skickad");
+  });
+  it("betalningen finns men betald kunde inte sparas: nästa försök med samma session sätter betald och skickar anmälan", async () => {
+    const { t: t0, a, skickat } = await med();
+    let fel = true;
+    const t = {
+      ...t0,
+      lagring: {
+        ...t0.lagring,
+        uppdatera: async (id: string, andring: Partial<Arende>) => {
+          if (fel && "betald" in andring) throw new Error("Supabase svarade 503");
+          return t0.lagring.uppdatera(id, andring);
+        },
+      },
+    };
+    await expect(taEmotBetalning(t, a, BETALNING, BAS)).rejects.toThrow("503");
+    const mellan = (await t.lagring.hamtaViaId(a.id))!;
+    expect(mellan).toMatchObject({ status: "vantar_betalning", betald: null });
+    expect(skickat).toEqual([]);
+    fel = false;
+    expect(await taEmotBetalning(t, mellan, BETALNING, BAS)).toBe("redan");
+    const efter = (await t.lagring.hamtaViaId(a.id))!;
+    expect(efter.status).toBe("skickad");
+    expect(efter.betald).toBe((await t.lagring.betalningar(a.id))[0].skapad);
+    expect(skickat.filter((m) => m.idempotensnyckel === `anmalan-${a.id}`)).toHaveLength(1);
+  });
+  it("samma webhook två gånger samtidigt: en registrering och en anmälan", async () => {
+    const { t, a, skickat } = await med();
+    const svar = await Promise.all([taEmotBetalning(t, a, BETALNING, BAS), taEmotBetalning(t, a, BETALNING, BAS)]);
+    expect(svar.sort()).toEqual(["ny", "redan"]);
+    expect((await t.lagring.betalningar(a.id)).filter((r) => r.typ === "betalning")).toHaveLength(1);
+    expect(skickat.filter((m) => m.till[0] === a.hyresvardEpost)).toHaveLength(1);
+  });
+  it("två sessioner på samma obetalda ärende (gammal kopia): den andra betalas tillbaka mot sin egen betalning", async () => {
+    const { t, a, logg } = await med();
+    expect(await taEmotBetalning(t, a, BETALNING, BAS)).toBe("ny");
+    // Andra webhooken har läst ärendet innan det första hann sparas: betald är fortfarande null.
+    expect(await taEmotBetalning(t, a, { sessionId: "cs_2", betalningsId: "pi_2", belopp: 600 }, BAS)).toBe("dubbel");
+    expect(logg).toMatchObject([{ typ: "aterbetalning", in_: { betalning: "pi_2", belopp: 600 } }]);
+    const rader = await t.lagring.betalningar(a.id);
+    expect(rader.map((r) => [r.typ, r.orsak, r.stripeBetalning])).toEqual([
+      ["betalning", null, "pi_1"],
+      ["betalning", "dubbel", "pi_2"],
+      ["aterbetalning", "dubbel", "pi_2"],
+    ]);
+    expect(kvarAttAterbetala(rader)).toBe(600);
+    expect((await t.lagring.hamtaViaId(a.id))?.status).toBe("skickad");
+  });
+  it("två sessioner samtidigt: en blir ärendets betalning, den andra betalas tillbaka", async () => {
+    const { t, a, logg } = await med();
+    const svar = await Promise.all([
+      taEmotBetalning(t, a, BETALNING, BAS),
+      taEmotBetalning(t, a, { sessionId: "cs_2", betalningsId: "pi_2", belopp: 600 }, BAS),
+    ]);
+    expect(svar.sort()).toEqual(["dubbel", "ny"]);
+    expect(logg.filter((x) => x.typ === "aterbetalning")).toHaveLength(1);
+    expect((await t.lagring.betalningar(a.id)).filter((r) => r.typ === "betalning" && r.orsak === null)).toHaveLength(1);
+  });
+  it("dubbelbetalningen finns men återbetalningsraden kunde inte sparas: nästa försök betalar tillbaka en gång, därefter aldrig mer", async () => {
+    const { t: t0, a, logg } = await med();
+    await taEmotBetalning(t0, a, BETALNING, BAS);
+    let fel = true;
+    const t = {
+      ...t0,
+      lagring: {
+        ...t0.lagring,
+        laggTillBetalning: async (rad: Betalningsrad) => {
+          if (fel && rad.typ === "aterbetalning") throw new Error("Supabase svarade 503");
+          return t0.lagring.laggTillBetalning(rad);
+        },
+      },
+    };
+    const dubbel = { sessionId: "cs_2", betalningsId: "pi_2", belopp: 600 };
+    const efter = (await t.lagring.hamtaViaId(a.id))!;
+    await expect(taEmotBetalning(t, efter, dubbel, BAS)).rejects.toThrow("503");
+    expect(logg).toEqual([]);
+    fel = false;
+    expect(await taEmotBetalning(t, efter, dubbel, BAS)).toBe("redan");
+    expect(logg).toMatchObject([{ typ: "aterbetalning", in_: { betalning: "pi_2", belopp: 600 } }]);
+    expect(await taEmotBetalning(t, efter, dubbel, BAS)).toBe("redan");
+    expect(logg).toHaveLength(1);
+    expect((await t.lagring.betalningar(a.id)).filter((r) => r.typ === "aterbetalning")).toHaveLength(1);
   });
 });

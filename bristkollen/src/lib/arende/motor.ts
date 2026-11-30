@@ -28,6 +28,7 @@ export const betalaLank = (t: AktivaTjanster, a: Arende, bas: string) =>
  * beskedet sparas. Misslyckas Stripe blir raden "misslyckad" (inget fel kastas, nattjobbet försöker igen).
  * Misslyckas databasen kastas felet och ingenting sparas – nästa försök gör om allt, och det unika indexet på
  * återbetalningar gör att samma återbetalning aldrig görs två gånger.
+ * "mejlaGranskareVarning" ligger här så att varningen (garantiVarnad) bara sparas som skickad när mejlet gått iväg.
  */
 const MASTE_LYCKAS: readonly Atgard["typ"][] = [
   "skickaAnmalan",
@@ -35,6 +36,7 @@ const MASTE_LYCKAS: readonly Atgard["typ"][] = [
   "skickaKundsvar",
   "skickaKrav",
   "mejlaGranskare",
+  "mejlaGranskareVarning",
   "aterbetala",
 ];
 
@@ -43,10 +45,13 @@ export async function hantera(t: AktivaTjanster, a: Arende, h: Handelse, bas: st
   if (!steg) return null;
   const maste = steg.atgarder.filter((x) => MASTE_LYCKAS.includes(x.typ));
   const efter = steg.atgarder.filter((x) => !MASTE_LYCKAS.includes(x.typ));
+  // Pengar först: ett fel i ett utskick längre ned får aldrig hindra en återbetalning.
+  const forst = [...maste.filter((x) => x.typ === "aterbetala"), ...maste.filter((x) => x.typ !== "aterbetala")];
 
-  for (const atgard of maste) {
-    if (atgard.typ === "mejlaGranskare") await mejlaGranskaren(t, steg.arende, bas);
-    else if (atgard.typ === "aterbetala") await aterbetala(t, steg.arende, { orsak: atgard.orsak, belopp: atgard.belopp }, bas);
+  for (const atgard of forst) {
+    if (atgard.typ === "aterbetala") await aterbetala(t, steg.arende, { orsak: atgard.orsak, belopp: atgard.belopp }, bas);
+    else if (atgard.typ === "mejlaGranskare") await mejlaGranskaren(t, steg.arende, bas);
+    else if (atgard.typ === "mejlaGranskareVarning") await mejlaGranskarenOmBetalning(t, steg.arende, atgard.typ, bas);
     else await skickaTillHyresvard(t, steg.arende, atgard);
   }
   const andring = Object.fromEntries(
@@ -70,12 +75,15 @@ async function utforEfter(t: AktivaTjanster, a: Arende, atgard: Atgard, bas: str
     case "mejlaKundOmSvar":
       return mejlaKund(t, a, atgard, bas);
     case "mejlaGranskareKrav":
-    case "mejlaGranskareVarning":
       return mejlaGranskarenOmBetalning(t, a, atgard.typ, bas);
   }
 }
 
 async function skickaTillHyresvard(t: AktivaTjanster, a: Arende, atgard: Atgard) {
+  // Anmälan och krav går bara till hyresvärden en gång. Finns de redan bland de utskickade meddelandena (till exempel
+  // efter ett nytt försök, när Resends 24 timmar har gått) skickas de inte igen.
+  const engang = atgard.typ === "skickaAnmalan" ? "anmalan" : atgard.typ === "skickaKrav" ? "krav" : null;
+  if (engang && (await t.lagring.meddelanden(a.id)).some((m) => m.riktning === "ut" && m.typ === engang)) return;
   let mejl: Mejltext;
   let typ: Meddelande["typ"];
   let nyckel: string;
@@ -155,7 +163,7 @@ async function mejlaGranskaren(t: AktivaTjanster, a: Arende, bas: string) {
   });
 }
 
-/** Till ägaren: ett krav att granska, eller varningen innan garantin går ut. */
+/** Till ägaren: ett krav att granska, eller varningen innan garantin går ut. Svar går inte till kunden. */
 async function mejlaGranskarenOmBetalning(
   t: AktivaTjanster,
   a: Arende,
@@ -168,7 +176,6 @@ async function mejlaGranskarenOmBetalning(
   await t.epost.skicka({
     fran: t.fran,
     till: [t.granskareEpost],
-    svarTill: [a.kundEpost],
     amne: mejl.amne,
     text: mejl.text,
     idempotensnyckel: `${typ}-${a.id}-${idagSverige()}`,

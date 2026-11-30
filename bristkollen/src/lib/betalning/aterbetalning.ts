@@ -23,7 +23,11 @@ export type Begaran =
   | { orsak: "dubbel"; belopp: number; betalningsId: string };
 
 export async function aterbetala(t: AktivaTjanster, a: Arende, begaran: Begaran, bas: string): Promise<Betalningsrad | null> {
-  if (!t.betalning) return null;
+  if (!t.betalning) {
+    // Betalning avstängd efter att kunden betalat: kasta, så att inget besked sparas utan att pengarna går tillbaka.
+    if (a.betald) throw new Error("Betalning är avstängd men ärendet är betalt – återbetalningen kan inte göras");
+    return null;
+  }
   let belopp: number;
   let betalningsId: string | null;
   if (begaran.orsak === "dubbel") {
@@ -52,9 +56,16 @@ export async function aterbetala(t: AktivaTjanster, a: Arende, begaran: Begaran,
   };
   if ((await t.lagring.laggTillBetalning(rad)) === "dubblett") {
     // Samma sorts återbetalning finns redan (dubbelklick, eller ett tidigare försök där ärendet inte hann sparas).
-    // Är den inte klar skickar vi den befintliga raden – efter att ha kontrollerat att Stripe inte redan har den.
-    const befintlig = (await t.lagring.betalningar(a.id)).find((r) => r.typ === "aterbetalning" && r.orsak === begaran.orsak);
-    return befintlig && befintlig.status !== "klar" ? skickaAterbetalning(t, a, befintlig, bas, true) : null;
+    // Är den misslyckad skickar vi den befintliga raden – efter att ha kontrollerat att Stripe inte redan har den.
+    // En rad som väntar kan vara på väg i ett annat anrop just nu: den lämnas till nattjobbet, som tar väntande
+    // rader först när de legat still en stund. En klar rad är klar.
+    const befintlig = (await t.lagring.betalningar(a.id)).find(
+      (r) =>
+        r.typ === "aterbetalning" &&
+        r.orsak === begaran.orsak &&
+        (begaran.orsak !== "dubbel" || r.stripeBetalning === betalningsId),
+    );
+    return befintlig?.status === "misslyckad" ? skickaAterbetalning(t, a, befintlig, bas, true) : null;
   }
   return skickaAterbetalning(t, a, rad, bas);
 }
@@ -73,11 +84,14 @@ export async function skickaAterbetalning(
 ): Promise<Betalningsrad> {
   if (!t.betalning || !rad.stripeBetalning) return rad;
   const nyckel = `aterbetalning-${rad.id}`;
+  // Bara Stripe-anropen ligger i try. Ett databasfel efter en lyckad återbetalning får inte markera raden som
+  // misslyckad (och mejla ägaren): raden förblir "vantar" och nattjobbets sökning hos Stripe avgör den.
+  let svar: { id: string };
   try {
     const tidigare = kontrolleraForst ? await t.betalning.stripe.hittaAterbetalning(rad.stripeBetalning, nyckel) : null;
     // Vid nya försök: egen idempotensnyckel (radens senaste uppdatering), så att Stripe inte spelar upp ett gammalt
     // svar – till exempel "pending" för en återbetalning som sedan misslyckades. Dubbletter stoppas av sökningen ovan.
-    const svar =
+    svar =
       tidigare ??
       (await t.betalning.stripe.aterbetala({
         betalning: rad.stripeBetalning,
@@ -85,11 +99,6 @@ export async function skickaAterbetalning(
         nyckel,
         forsok: kontrolleraForst ? rad.uppdaterad : undefined,
       }));
-    const uppdaterad = new Date().toISOString();
-    await t.lagring.uppdateraBetalning(rad.id, { status: "klar", stripeId: svar.id, uppdaterad });
-    const lank = `${bas}/arende#${sidaToken(a.kortId, t.lankHemlighet)}`;
-    await mejla(t, a.kundEpost, mejlAterbetalning(a, rad.belopp, rad.orsak ?? "manuell", lank), `kund-aterbetalning-${rad.id}`);
-    return { ...rad, status: "klar", stripeId: svar.id, uppdaterad };
   } catch (e) {
     console.error(`Återbetalning misslyckades (ärende ${a.id}):`, e instanceof Error ? e.message : "okänt fel");
     const uppdaterad = new Date().toISOString();
@@ -100,6 +109,11 @@ export async function skickaAterbetalning(
     }
     return { ...rad, status: "misslyckad", uppdaterad };
   }
+  const uppdaterad = new Date().toISOString();
+  await t.lagring.uppdateraBetalning(rad.id, { status: "klar", stripeId: svar.id, uppdaterad });
+  const lank = `${bas}/arende#${sidaToken(a.kortId, t.lankHemlighet)}`;
+  await mejla(t, a.kundEpost, mejlAterbetalning(a, rad.belopp, rad.orsak ?? "manuell", lank), `kund-aterbetalning-${rad.id}`);
+  return { ...rad, status: "klar", stripeId: svar.id, uppdaterad };
 }
 
 async function mejla(t: AktivaTjanster, till: string, m: { amne: string; text: string }, nyckel: string) {

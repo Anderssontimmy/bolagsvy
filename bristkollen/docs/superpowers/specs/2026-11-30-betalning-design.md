@@ -142,8 +142,10 @@ Kundfrågorna dag 14 och 30 och påminnelserna till hyresvärden räknas från `
   ärendet). Kunden kan begära krav för tiden hittills först dagen efter anmälan. Priset kan bara sättas när
   månadshyran finns.
 - **Aldrig två gånger:** varje sorts återbetalning (utom för dubbelbetalningar) kan bara göras en gång per ärende –
-  ett unikt index i databasen spärrar dubbelklick och samtidiga anrop. Återbetalningen görs innan beskedet sparas,
-  så att den aldrig kan utebli.
+  ett unikt index i databasen spärrar dubbelklick och samtidiga anrop. En dubbelbetalning återbetalas bara en gång
+  per betalning hos Stripe, och bara en betalning per ärende räknas som ärendets egen (också unika index). Återbetalningen
+  görs innan beskedet sparas, så att den aldrig kan utebli. Ett nytt försök skickar bara rader som misslyckats, och först
+  efter en sökning hos Stripe; rader som väntar kan vara på väg i ett annat anrop och tas av nattjobbet när de legat still.
 - **Betalning efter stängning:** kunden kan ha startat en betalning innan ärendet stängdes som `obetald` (en
   Stripe-session lever högst 24 timmar). Den godtas, och anmälan skickas.
 - Stripe behåller sin avgift vid återbetalning. Ägaren är informerad om det.

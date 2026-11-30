@@ -111,6 +111,37 @@ function arSammaAterbetalning(x: Betalningsrad, b: Betalningsrad): boolean {
   );
 }
 
+/**
+ * En dubbelbetalning återbetalas bara en gång (samma betalning hos Stripe). Samma regel som det unika indexet
+ * halvhyra_betalning_en_dubbel_aterbetalning i databasen: ett nytt webhookförsök kan aldrig ge en andra återbetalning.
+ */
+function arSammaDubbelAterbetalning(x: Betalningsrad, b: Betalningsrad): boolean {
+  return (
+    b.typ === "aterbetalning" &&
+    b.orsak === "dubbel" &&
+    b.stripeBetalning !== null &&
+    x.typ === "aterbetalning" &&
+    x.orsak === "dubbel" &&
+    x.stripeBetalning === b.stripeBetalning
+  );
+}
+
+/**
+ * Bara en betalning per ärende räknas som ärendets egen (orsak null), fler blir dubbelbetalningar. Samma regel som det
+ * unika indexet halvhyra_betalning_en_betalning i databasen: två Checkout-sessioner som betalas samtidigt kan inte
+ * båda bli ärendets betalning.
+ */
+function arAndraEgnaBetalning(x: Betalningsrad, b: Betalningsrad): boolean {
+  return (
+    b.typ === "betalning" &&
+    b.orsak === null &&
+    b.arendeId !== null &&
+    x.typ === "betalning" &&
+    x.orsak === null &&
+    x.arendeId === b.arendeId
+  );
+}
+
 /** Samma urval som filtret i supabaseLagring.aktiva(). */
 export function arAktivt(a: Pick<Arende, "status" | "betald" | "utfall">): boolean {
   if (a.status === "skickad" || a.status === "besvarad" || a.status === "vantar_betalning") return true;
@@ -169,7 +200,9 @@ export function minnesLagring(minne: Minne = (globalt.__arendeMinne ??= tomtMinn
       // Samma regel som databasens check-regel halvhyra_betalning_aterbetalning_orsak. Utan orsak slipper raden förbi dubblettskyddet.
       if (b.typ === "aterbetalning" && b.orsak === null) throw new Error("Återbetalning saknar orsak");
       if (b.stripeId && minne.betalningar.some((x) => x.stripeId === b.stripeId)) return "dubblett";
-      if (minne.betalningar.some((x) => arSammaAterbetalning(x, b))) return "dubblett";
+      if (minne.betalningar.some((x) => arSammaAterbetalning(x, b) || arSammaDubbelAterbetalning(x, b) || arAndraEgnaBetalning(x, b))) {
+        return "dubblett";
+      }
       minne.betalningar.push({ ...b });
       return "ny";
     },
@@ -269,7 +302,8 @@ export function supabaseLagring(url: string, nyckel: string, fetchFn: typeof fet
         })) as unknown[];
         return svar.length === 0 ? "dubblett" : "ny";
       } catch (e) {
-        // 23505 (unik nyckel): samma sorts återbetalning finns redan (index halvhyra_betalning_en_aterbetalning).
+        // 23505 (unik nyckel): samma sorts återbetalning, samma dubbelbetalning eller ärendets egen betalning finns redan
+        // (index halvhyra_betalning_en_aterbetalning, _en_dubbel_aterbetalning och _en_betalning).
         // Andra fel, även andra 409 (till exempel 23503 när ärendet raderats samtidigt), kastas vidare.
         if (e instanceof Error && e.message.includes("(23505)")) return "dubblett";
         throw e;
