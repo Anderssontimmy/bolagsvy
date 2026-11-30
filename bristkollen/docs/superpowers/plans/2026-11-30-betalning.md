@@ -2766,11 +2766,11 @@ describe("aterbetala", () => {
     expect(skickat.map((m) => m.till[0])).toEqual(["agare@exempel.se"]);
     expect(skickat[0].text).toContain(`${BAS}/granska#`);
   });
-  it("ett nytt försök med samma rad använder samma idempotensnyckel", async () => {
+  it("ett nytt försök använder radens nyckel och en ny försöksnyckel", async () => {
     const { t, logg } = await med([rad({}), rad({ id: "r9", typ: "aterbetalning", belopp: 900, orsak: "nej", stripeId: null, status: "misslyckad" })]);
     const [misslyckad] = await t.lagring.misslyckadeAterbetalningar();
     expect((await skickaAterbetalning(t, a, misslyckad, BAS, true)).status).toBe("klar");
-    expect(logg[0]).toMatchObject({ in_: { nyckel: "aterbetalning-r9" } });
+    expect(logg[0]).toMatchObject({ in_: { nyckel: "aterbetalning-r9", forsok: misslyckad.uppdaterad } });
     expect(await t.lagring.misslyckadeAterbetalningar()).toEqual([]);
   });
   it("ett nytt försök som hittar återbetalningen hos Stripe skapar ingen ny", async () => {
@@ -2889,7 +2889,16 @@ export async function skickaAterbetalning(
   const nyckel = `aterbetalning-${rad.id}`;
   try {
     const tidigare = kontrolleraForst ? await t.betalning.stripe.hittaAterbetalning(rad.stripeBetalning, nyckel) : null;
-    const svar = tidigare ?? (await t.betalning.stripe.aterbetala({ betalning: rad.stripeBetalning, belopp: rad.belopp, nyckel }));
+    // Vid nya försök: egen idempotensnyckel (radens senaste uppdatering), så att Stripe inte spelar upp ett gammalt
+    // svar – till exempel "pending" för en återbetalning som sedan misslyckades. Dubbletter stoppas av sökningen ovan.
+    const svar =
+      tidigare ??
+      (await t.betalning.stripe.aterbetala({
+        betalning: rad.stripeBetalning,
+        belopp: rad.belopp,
+        nyckel,
+        forsok: kontrolleraForst ? rad.uppdaterad : undefined,
+      }));
     const uppdaterad = new Date().toISOString();
     await t.lagring.uppdateraBetalning(rad.id, { status: "klar", stripeId: svar.id, uppdaterad });
     const lank = `${bas}/arende#${sidaToken(a.kortId, t.lankHemlighet)}`;
