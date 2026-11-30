@@ -2123,6 +2123,17 @@ Lägg till sist i `describe("minnesLagring", …)`:
     expect((await l.misslyckadeAterbetalningar()).map((b) => b.id)).toEqual(["r1"]);
     expect((await l.hamtaViaId(a.id))?.kortId).toBe(a.kortId);
   });
+  it("samma sorts återbetalning kan bara göras en gång per ärende, utom för dubbelbetalningar", async () => {
+    const l = minnesLagring(tomtMinne());
+    const ater = (id: string, orsak: Betalningsrad["orsak"]) =>
+      betalning({ id, typ: "aterbetalning", stripeId: null, status: "vantar", orsak });
+    expect(await l.laggTillBetalning(ater("r1", "nej"))).toBe("ny");
+    expect(await l.laggTillBetalning(ater("r2", "nej"))).toBe("dubblett");
+    expect(await l.laggTillBetalning(ater("r3", "manuell"))).toBe("ny");
+    expect(await l.laggTillBetalning(ater("r4", "dubbel"))).toBe("ny");
+    expect(await l.laggTillBetalning(ater("r5", "dubbel"))).toBe("ny");
+    expect(await l.laggTillBetalning({ ...ater("r6", "nej"), arendeId: "annat-arende" })).toBe("ny");
+  });
   it("behåller betalningarna när ärendet raderas, utan koppling till ärendet", async () => {
     const l = minnesLagring(tomtMinne());
     const a = exempelArende();
@@ -2167,6 +2178,13 @@ Lägg till sist i `describe("supabaseLagring", …)`:
     });
     expect(ny.anrop[0].body).toMatchObject({ arende_id: exempelArende().id, stripe_betalning: "pi_1", belopp: 900 });
     expect(await falsk([]).l.laggTillBetalning(betalning())).toBe("dubblett");
+  });
+  it("409 från databasen (samma sorts återbetalning finns) räknas som dubblett, andra fel kastas", async () => {
+    const med = (status: number) =>
+      supabaseLagring("https://p.supabase.co", "sb_secret", (async () => new Response("{}", { status })) as unknown as typeof fetch);
+    const rad = betalning({ id: "r1", typ: "aterbetalning", stripeId: null, status: "vantar", orsak: "nej" });
+    expect(await med(409).laggTillBetalning(rad)).toBe("dubblett");
+    await expect(med(500).laggTillBetalning(rad)).rejects.toThrow(/500/);
   });
   it("hämtar misslyckade återbetalningar och uppdaterar en rad", async () => {
     const { anrop, l } = falsk([]);
@@ -2259,6 +2277,22 @@ Ersätt `Minne` och `tomtMinne`:
 export type Minne = { arenden: Map<string, Arende>; meddelanden: Meddelande[]; bilagor: Bilaga[]; betalningar: Betalningsrad[] };
 export const tomtMinne = (): Minne => ({ arenden: new Map(), meddelanden: [], bilagor: [], betalningar: [] });
 
+/**
+ * Varje sorts återbetalning (utom för dubbelbetalningar) får bara göras en gång per ärende.
+ * Samma regel som det unika indexet halvhyra_betalning_en_aterbetalning i databasen. Skyddar mot dubbelklick
+ * och mot att nattjobbet och ägaren gör samma sak samtidigt.
+ */
+function arSammaAterbetalning(x: Betalningsrad, b: Betalningsrad): boolean {
+  return (
+    b.typ === "aterbetalning" &&
+    b.orsak !== "dubbel" &&
+    b.arendeId !== null &&
+    x.typ === "aterbetalning" &&
+    x.arendeId === b.arendeId &&
+    x.orsak === b.orsak
+  );
+}
+
 /** Samma urval som filtret i supabaseLagring.aktiva(). */
 export function arAktivt(a: Pick<Arende, "status" | "betald" | "utfall">): boolean {
   if (a.status === "skickad" || a.status === "besvarad" || a.status === "vantar_betalning") return true;
@@ -2287,6 +2321,7 @@ Ersätt `aktiva` och `radera` i `minnesLagring` med:
     },
     async laggTillBetalning(b) {
       if (b.stripeId && minne.betalningar.some((x) => x.stripeId === b.stripeId)) return "dubblett";
+      if (minne.betalningar.some((x) => arSammaAterbetalning(x, b))) return "dubblett";
       minne.betalningar.push({ ...b });
       return "ny";
     },
@@ -2328,12 +2363,18 @@ Lägg till före `async radera(arendeId) {` i `supabaseLagring`:
 
 ```ts
     async laggTillBetalning(b) {
-      const svar = (await anrop("/halvhyra_betalning?on_conflict=stripe_id", {
-        method: "POST",
-        body: tillRad(b),
-        prefer: "resolution=ignore-duplicates,return=representation",
-      })) as unknown[];
-      return svar.length === 0 ? "dubblett" : "ny";
+      try {
+        const svar = (await anrop("/halvhyra_betalning?on_conflict=stripe_id", {
+          method: "POST",
+          body: tillRad(b),
+          prefer: "resolution=ignore-duplicates,return=representation",
+        })) as unknown[];
+        return svar.length === 0 ? "dubblett" : "ny";
+      } catch (e) {
+        // 409: samma sorts återbetalning finns redan för ärendet (unikt index halvhyra_betalning_en_aterbetalning).
+        if (e instanceof Error && e.message.includes("409")) return "dubblett";
+        throw e;
+      }
     },
     async uppdateraBetalning(radId, andring) {
       await anrop(`/halvhyra_betalning?id=eq.${id(radId)}`, { method: "PATCH", body: tillRad(andring), prefer: "return=minimal" });
@@ -2341,6 +2382,14 @@ Lägg till före `async radera(arendeId) {` i `supabaseLagring`:
     betalningar: (arendeId) => rader<Betalningsrad>(`/halvhyra_betalning?arende_id=eq.${id(arendeId)}&select=*&order=skapad.asc`),
     misslyckadeAterbetalningar: () =>
       rader<Betalningsrad>("/halvhyra_betalning?typ=eq.aterbetalning&status=eq.misslyckad&select=*&order=skapad.asc"),
+```
+
+Lägg till samma regel i databasen. I `supabase/2026-11-30-betalning.sql` (inom `begin;` … `commit;`) och i `supabase/schema.sql`, direkt före raden `alter table public.halvhyra_betalning enable row level security;`:
+
+```sql
+-- Varje sorts återbetalning (utom för dubbelbetalningar) kan bara göras en gång per ärende.
+create unique index if not exists halvhyra_betalning_en_aterbetalning on public.halvhyra_betalning (arende_id, orsak)
+  where typ = 'aterbetalning' and orsak <> 'dubbel';
 ```
 
 - [ ] **Step 4: Kör testerna**
@@ -2356,7 +2405,7 @@ Expected: grönt. (`testTjanster` använder `minnesLagring(tomtMinne())`, som nu
 - [ ] **Step 6: Commit**
 
 ```bash
-git add src/lib/arende/lagring.ts src/lib/arende/lagring.test.ts
+git add src/lib/arende/lagring.ts src/lib/arende/lagring.test.ts supabase/2026-11-30-betalning.sql supabase/schema.sql
 git commit -m "feat(halvhyra): lagring av betalningar och återbetalningar" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
@@ -2686,7 +2735,9 @@ export async function aterbetala(t: AktivaTjanster, a: Arende, begaran: Begaran,
     skapad: nu,
     uppdaterad: nu,
   };
-  await t.lagring.laggTillBetalning(rad);
+  // Dubblett: samma sorts återbetalning är redan gjord eller på väg (dubbelklick, eller ett tidigare försök
+  // där återbetalningen gick igenom men ärendet inte hann sparas). Gör ingenting en gång till.
+  if ((await t.lagring.laggTillBetalning(rad)) === "dubblett") return null;
   return skickaAterbetalning(t, a, rad, bas);
 }
 
@@ -2734,9 +2785,9 @@ Ersätt hela innehållet i `src/lib/arende/motor.ts` med:
 ```ts
 /**
  * Motorn: kör statusmaskinen och utför åtgärderna.
- * Utskick till hyresvärden (och mejlet till granskaren) måste lyckas innan ärendet sparas.
- * Mejl till kunden och ägaren, och återbetalningar, görs efter att ärendet sparats och får misslyckas
- * utan att stoppa ärendet. Misslyckade återbetalningar försöks igen av den dagliga körningen.
+ * Utskick till hyresvärden, mejlet till granskaren och återbetalningar görs innan ärendet sparas (se MASTE_LYCKAS).
+ * Mejl till kunden och ägaren görs efter att ärendet sparats och får misslyckas utan att stoppa ärendet.
+ * Återbetalningar som Stripe avvisar sparas som misslyckade och försöks igen av den dagliga körningen.
  */
 import { randomUUID } from "node:crypto";
 import { RESERV_TOLKNING } from "@/lib/ai/typer";
@@ -2756,8 +2807,21 @@ export const granskaLank = (t: AktivaTjanster, a: Arende, bas: string) =>
 export const betalaLank = (t: AktivaTjanster, a: Arende, bas: string) =>
   `${bas}/betala#${betalaToken(a.kortId, t.lankHemlighet)}`;
 
-/** Måste lyckas innan ärendet sparas. Allt annat får misslyckas utan att stoppa ärendet. */
-const MASTE_LYCKAS: readonly Atgard["typ"][] = ["skickaAnmalan", "skickaPaminnelse", "skickaKundsvar", "skickaKrav", "mejlaGranskare"];
+/**
+ * Måste lyckas innan ärendet sparas. Allt annat får misslyckas utan att stoppa ärendet.
+ * "aterbetala" ligger här så att en återbetalning aldrig kan utebli: raden sparas och skickas till Stripe innan
+ * beskedet sparas. Misslyckas Stripe blir raden "misslyckad" (inget fel kastas, nattjobbet försöker igen).
+ * Misslyckas databasen kastas felet och ingenting sparas – nästa försök gör om allt, och det unika indexet på
+ * återbetalningar gör att samma återbetalning aldrig görs två gånger.
+ */
+const MASTE_LYCKAS: readonly Atgard["typ"][] = [
+  "skickaAnmalan",
+  "skickaPaminnelse",
+  "skickaKundsvar",
+  "skickaKrav",
+  "mejlaGranskare",
+  "aterbetala",
+];
 
 export async function hantera(t: AktivaTjanster, a: Arende, h: Handelse, bas: string): Promise<Arende | null> {
   const steg = nastaSteg(a, h);
@@ -2767,6 +2831,7 @@ export async function hantera(t: AktivaTjanster, a: Arende, h: Handelse, bas: st
 
   for (const atgard of maste) {
     if (atgard.typ === "mejlaGranskare") await mejlaGranskaren(t, steg.arende, bas);
+    else if (atgard.typ === "aterbetala") await aterbetala(t, steg.arende, { orsak: atgard.orsak, belopp: atgard.belopp }, bas);
     else await skickaTillHyresvard(t, steg.arende, atgard);
   }
   const andring = Object.fromEntries(
@@ -2792,9 +2857,6 @@ async function utforEfter(t: AktivaTjanster, a: Arende, atgard: Atgard, bas: str
     case "mejlaGranskareKrav":
     case "mejlaGranskareVarning":
       return mejlaGranskarenOmBetalning(t, a, atgard.typ, bas);
-    case "aterbetala":
-      await aterbetala(t, a, { orsak: atgard.orsak, belopp: atgard.belopp }, bas);
-      return;
   }
 }
 
@@ -2987,7 +3049,7 @@ export async function taEmotSvar(
 }
 ```
 
-(Skillnaden mot den gamla filen: `betalaLank`, `skickaKrav` i `MASTE_LYCKAS` och i `skickaTillHyresvard`, `utforEfter`, `mejlaGranskarenOmBetalning` och extra-argumentet till `kundMejl`.)
+(Skillnaden mot den gamla filen: `betalaLank`, `skickaKrav` och `aterbetala` i `MASTE_LYCKAS`, `skickaKrav` i `skickaTillHyresvard`, `utforEfter`, `mejlaGranskarenOmBetalning` och extra-argumentet till `kundMejl`.)
 
 - [ ] **Step 6: Skriv motortester för betalda ärenden**
 
@@ -3053,7 +3115,8 @@ describe("betalning, krav och återbetalning", () => {
     expect(efter?.utfall).toBe("nej");
     expect((await t.lagring.hamtaViaId(a.id))?.utfall).toBe("nej");
     expect(logg).toMatchObject([{ typ: "aterbetalning", in_: { betalning: "pi_1", belopp: 900 } }]);
-    expect(skickat.map((m) => m.amne)).toEqual(["Hyresvärden har inte gått med på sänkt hyra", "Vi betalar tillbaka 900 kr"]);
+    // Återbetalningen görs före sparandet, så dess mejl kommer först.
+    expect(skickat.map((m) => m.amne)).toEqual(["Vi betalar tillbaka 900 kr", "Hyresvärden har inte gått med på sänkt hyra"]);
   });
   it("utfallet sparas även när återbetalningen misslyckas, och ägaren får veta", async () => {
     const { t, a, skickat } = await tjanster((x) => x.typ === "aterbetalning");
@@ -3061,6 +3124,21 @@ describe("betalning, krav och återbetalning", () => {
     expect((await t.lagring.hamtaViaId(a.id))?.utfall).toBe("nej");
     expect((await t.lagring.misslyckadeAterbetalningar())).toHaveLength(1);
     expect(skickat.some((m) => m.till[0] === AGARE && m.amne.startsWith("Återbetalning misslyckades"))).toBe(true);
+  });
+  it("samma besked två gånger samtidigt (gammal kopia av ärendet) betalar bara tillbaka en gång", async () => {
+    const { t, a, logg } = await tjanster();
+    await hantera(t, a, { typ: "utfallMarkerat", ja: false, belopp: null, idag: "2027-01-20" }, BAS);
+    // Andra anropet har läst ärendet innan det första sparades.
+    await hantera(t, a, { typ: "utfallMarkerat", ja: false, belopp: null, idag: "2027-01-20" }, BAS);
+    expect(logg.filter((x) => x.typ === "aterbetalning")).toHaveLength(1);
+    expect((await t.lagring.betalningar(a.id)).filter((b) => b.typ === "aterbetalning")).toHaveLength(1);
+  });
+  it("sparar inte beskedet om återbetalningen inte kan sparas i databasen", async () => {
+    const { t, a, logg } = await tjanster();
+    const trasig = { ...t, lagring: { ...t.lagring, laggTillBetalning: async () => { throw new Error("Supabase svarade 503"); } } };
+    await expect(hantera(trasig, a, { typ: "utfallMarkerat", ja: false, belopp: null, idag: "2027-01-20" }, BAS)).rejects.toThrow();
+    expect((await t.lagring.hamtaViaId(a.id))?.utfall).toBeNull();
+    expect(logg).toEqual([]);
   });
   it("kravet att granska mejlas till ägaren med länk till granskningssidan", async () => {
     const { t, skickat } = await tjanster();
@@ -3735,7 +3813,7 @@ Ersätt hela innehållet i `src/app/api/arende/sida/route.ts` med:
 import { avstangd, basAdress, fel, forManga, ipFran, lasJson, olasligt } from "@/lib/arende/http";
 import { uppskattningText } from "@/lib/arende/kundmejl";
 import { betalaLank, hantera } from "@/lib/arende/motor";
-import { kanBegaraKrav, kanSvara } from "@/lib/arende/status";
+import { kanBegaraKravIdag, kanSvara } from "@/lib/arende/status";
 import { hamtaTjanster, idagSverige, lasSidaToken, type AktivaTjanster } from "@/lib/arende/tjanst";
 import { valideraAtgardad, valideraKundsvar } from "@/lib/arende/validering";
 import { skapaBegransare } from "@/lib/vantelista/begransning";
@@ -3809,7 +3887,8 @@ async function vy(t: AktivaTjanster, kortId: string, bas: string) {
     utfall: a.utfall,
     utfallBelopp: a.utfallBelopp,
     kanSvara: kanSvara(a),
-    kanBegaraKrav: kanBegaraKrav(a) && (a.status === "skickad" || a.status === "besvarad"),
+    // Knappen "Kräv nedsättning för tiden hittills": bara när bristen finns kvar och minst en dag har gått.
+    kanBegaraKrav: kanBegaraKravIdag(a, idagSverige()) && (a.status === "skickad" || a.status === "besvarad"),
     testlage: t.lage === "test",
     meddelanden: meddelanden.map((m) => ({
       id: m.id,
@@ -3948,10 +4027,26 @@ describe("betalningssidan", () => {
   it("kunden kan begära krav för tiden hittills när bristen finns kvar", async () => {
     const { b, sid } = await vantarBetalning();
     await json(simulera, { token: b, direkt: true });
+    // Samma dag som anmälan: inget att kräva än.
+    expect((await (await json(sida, { token: sid })).json()).kanBegaraKrav).toBe(false);
+    expect((await json(sida, { token: sid, handling: "krav" })).status).toBe(409);
+    vi.useFakeTimers({ now: Date.now() + 5 * 24 * 60 * 60 * 1000, toFake: ["Date"] });
     expect((await (await json(sida, { token: sid })).json()).kanBegaraKrav).toBe(true);
     const efter = await (await json(sida, { token: sid, handling: "krav" })).json();
     expect(efter).toMatchObject({ kravStatus: "vantar_granskning", kanBegaraKrav: false });
     expect((await json(sida, { token: sid, handling: "krav" })).status).toBe(409);
+  });
+  it("åtgärdat samma dag som anmälan: hela priset tillbaka och ärendet avslutat", async () => {
+    const { b, g, sid } = await vantarBetalning();
+    await json(simulera, { token: b, direkt: true });
+    const idag = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm" }).format(new Date());
+    const kund = await (await json(sida, { token: sid, handling: "atgardad", datum: idag })).json();
+    expect(kund).toMatchObject({ status: "avbruten", kravStatus: null });
+    const vy = await (await json(granska, { token: g })).json();
+    expect(vy.betalningar.map((r: { typ: string; belopp: number; orsak: string | null }) => [r.typ, r.belopp, r.orsak])).toEqual([
+      ["betalning", 900, null],
+      ["aterbetalning", 900, "mellanskillnad"],
+    ]);
   });
 });
 ```
@@ -5303,7 +5398,7 @@ Lägg till direkt före sektionen `{vy.status === "avvisad" && (`:
           {!vy.utfall && vy.kravStatus === "skickat" && (
             <p className="mt-2">
               Vi skickade ett krav på {kronor(vy.kravBelopp ?? 0)} för tiden {d(vy.kravFran)} till och med {d(vy.kravTill)}
-              {vy.kravSkickad ? `, den ${d(vy.kravSkickad)}` : ""}. Har hyresvärden inte gått med på sänkt hyra senast {d(vy.garantiSlut)} får du tillbaka pengarna.
+              {vy.kravSkickad ? `, den ${d(vy.kravSkickad)}` : ""}. Har hyresvärden inte gått med på sänkt hyra före {d(vy.garantiSlut)} får du tillbaka pengarna.
             </p>
           )}
           {!vy.utfall && vy.kravStatus === "vantar_granskning" && (
@@ -5645,7 +5740,7 @@ import { expect, test } from "@playwright/test";
 
 test.use({ baseURL: "http://localhost:3102" });
 
-test("betalning i testläge: pris, betalning, krav för tiden hittills, ja med lägre belopp och återbetalning", async ({ page }) => {
+test("betalning i testläge: pris, betalning, ja med lägre belopp och återbetalning", async ({ page }) => {
   await page.goto("/anmal");
   await expect(page.getByText("Det kostar inget att skicka in.")).toBeVisible();
   await page.getByLabel("Ditt namn").fill("Anna Andersson");
@@ -5695,17 +5790,15 @@ test("betalning i testläge: pris, betalning, krav för tiden hittills, ja med l
   let bredd = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(bredd).toBeLessThanOrEqual(0);
 
-  // Ärendesidan: anmälan skickad, kunden begär krav för tiden hittills.
+  // Ärendesidan: anmälan skickad. Samma dag finns inget krav att begära än (kravet testas i API-testerna med falsk klocka).
   await page.goto(sidaLank);
   await expect(page.getByRole("heading", { name: "Skickad – väntar på svar" })).toBeVisible();
   await expect(page.getByText("Anmälan skickad")).toBeVisible();
-  await page.getByRole("button", { name: "Kräv nedsättning för tiden hittills" }).click();
-  await expect(page.getByText("Vi går igenom kravet och mejlar dig när det är skickat till hyresvärden.")).toBeVisible();
+  await expect(page.getByText("Vi skickar ett krav i ditt namn när bristen är åtgärdad, eller senast 45 dagar efter anmälan.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Kräv nedsättning för tiden hittills" })).toHaveCount(0);
 
-  // Ägaren: perioden är 0 dagar, så kravet kan inte skickas. Hyresvärden säger ja till 100 kr.
+  // Ägaren: hyresvärden har redan sagt ja till 100 kr (beskedet kan markeras när som helst efter betalningen).
   await page.goto(granskaUrl);
-  await expect(page.getByRole("heading", { name: "Krav att granska" })).toBeVisible();
-  await expect(page.getByText("Perioden är för kort för ett krav.")).toBeVisible();
   await page.getByLabel("Beviljad nedsättning (kr)").fill("100");
   await page.getByRole("button", { name: "Hyresvärden sa ja" }).click();
   await expect(page.getByText(/Besked: ja, 100 kr/)).toBeVisible();
