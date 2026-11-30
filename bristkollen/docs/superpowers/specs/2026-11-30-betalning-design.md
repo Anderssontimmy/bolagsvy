@@ -135,6 +135,12 @@ Kundfrågorna dag 14 och 30 och påminnelserna till hyresvärden räknas från `
   idempotensnyckeln `aterbetalning-<radens id>`. Lyckas det → `klar`, och kunden får mejlet "aterbetalning". Misslyckas
   det → `misslyckad`, ägaren får mejlet "aterbetalningMisslyckades", och den dagliga körningen försöker igen.
 - **Dubbel betalning:** kommer en andra betalning till ett ärende som redan är betalt återbetalas den direkt (`dubbel`).
+- **Åtgärdat samma dag som anmälan:** då finns ingen period att kräva nedsättning för (0 dagar). Enligt regeln om
+  mellanskillnad betalas hela priset tillbaka och ärendet avslutas (`avbruten`). Kunden kan begära krav för tiden
+  hittills först dagen efter anmälan. (Tillagt 2026-11-30 efter kodgranskning.)
+- **Aldrig två gånger:** varje sorts återbetalning (utom för dubbelbetalningar) kan bara göras en gång per ärende –
+  ett unikt index i databasen spärrar dubbelklick och samtidiga anrop. Återbetalningen görs innan beskedet sparas,
+  så att den aldrig kan utebli.
 - **Betalning efter stängning:** kunden kan ha startat en betalning innan ärendet stängdes som `obetald` (en
   Stripe-session lever högst 24 timmar). Den godtas, och anmälan skickas.
 - Stripe behåller sin avgift vid återbetalning. Ägaren är informerad om det.
