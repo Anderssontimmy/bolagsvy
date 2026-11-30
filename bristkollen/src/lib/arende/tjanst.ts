@@ -9,6 +9,8 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { brand } from "@/config/brand";
 import { skapaAi, type Ai } from "@/lib/ai";
 import { resendEpost, resendMottagning, type Epost, type Mottagning } from "@/lib/epost";
+import type { Saljare } from "@/lib/betalning/mejl";
+import { falskStripe, stripeKlient, type StripeKlient } from "@/lib/betalning/stripe";
 import { minnesFiler, supabaseFiler, type FilLagring } from "./filer";
 import { minnesLagring, supabaseLagring, type ArendeLagring } from "./lagring";
 
@@ -32,6 +34,37 @@ export function utskickLage(env: Env = process.env): UtskickLage {
   return env.NODE_ENV === "production" ? "av" : "test";
 }
 
+/** Satt när betalning är på. */
+export type Betalning = { stripe: StripeKlient; webhookHemlighet: string; saljare: Saljare };
+
+const TESTSALJARE: Saljare = { namn: "Testsäljare", adress: "Testgatan 1, 123 45 Teststad" };
+
+/**
+ * Säljarens namn och adress när betalning är på, annars null.
+ * Skarpt läge kräver även GRANSKARE_EPOST: ägaren sätter priset och granskar kravet, så utan granskare går det inte.
+ */
+export function saljare(env: Env = process.env): Saljare | null {
+  const lage = utskickLage(env);
+  if (lage === "test") return env.HALVHYRA_TESTBETALNING === "ja" ? TESTSALJARE : null;
+  if (lage !== "skarp") return null;
+  if (!env.STRIPE_SECRET_KEY || !env.STRIPE_WEBHOOK_SECRET || !env.SALJARE_NAMN || !env.SALJARE_ADRESS || !env.GRANSKARE_EPOST) {
+    return null;
+  }
+  return { namn: env.SALJARE_NAMN, adress: env.SALJARE_ADRESS };
+}
+
+/** Betalning är på: skarpt läge med Stripe-nycklar, säljaruppgifter och granskare, eller testläge med HALVHYRA_TESTBETALNING=ja. */
+export function betalningPa(env: Env = process.env): boolean {
+  return saljare(env) !== null;
+}
+
+function hamtaBetalning(env: Env, lage: "skarp" | "test"): Betalning | null {
+  const s = saljare(env);
+  if (!s) return null;
+  if (lage === "test") return { stripe: falskStripe(), webhookHemlighet: "whsec_test", saljare: s };
+  return { stripe: stripeKlient(env.STRIPE_SECRET_KEY as string), webhookHemlighet: env.STRIPE_WEBHOOK_SECRET as string, saljare: s };
+}
+
 export type AktivaTjanster = {
   lage: "skarp" | "test";
   lagring: ArendeLagring;
@@ -49,6 +82,8 @@ export type AktivaTjanster = {
   granskareEpost: string | null;
   /** Mejl till andra adresser på svardomänen (t.ex. hej@) skickas vidare hit. KONTAKT_TILL, annars GRANSKARE_EPOST. */
   kontaktTill: string | null;
+  /** Null: betalning är av, tjänsten är gratis som före 2026-11-30. */
+  betalning: Betalning | null;
 };
 
 export type Tjanster = AktivaTjanster | { lage: "av" };
@@ -73,6 +108,7 @@ export function hamtaTjanster(env: Env = process.env): Tjanster {
       cronHemlighet: e.CRON_SECRET,
       granskareEpost: env.GRANSKARE_EPOST || null,
       kontaktTill: env.KONTAKT_TILL || env.GRANSKARE_EPOST || null,
+      betalning: hamtaBetalning(env, "skarp"),
     };
   }
   return {
@@ -89,6 +125,7 @@ export function hamtaTjanster(env: Env = process.env): Tjanster {
     cronHemlighet: null,
     granskareEpost: env.GRANSKARE_EPOST || null,
     kontaktTill: env.KONTAKT_TILL || env.GRANSKARE_EPOST || null,
+    betalning: hamtaBetalning(env, "test"),
   };
 }
 
@@ -124,6 +161,15 @@ export function granskaToken(kortId: string, hemlighet: string): string {
 
 export function lasGranskaToken(token: string, hemlighet: string): string | null {
   return lasToken(token, (kortId) => granskaToken(kortId, hemlighet));
+}
+
+/** Token till betalningssidan. Kunden får den i mejlet. Fungerar inte som sid- eller granskningstoken. */
+export function betalaToken(kortId: string, hemlighet: string): string {
+  return `${kortId}.${createHmac("sha256", hemlighet).update(`betala:${kortId}`).digest("base64url").slice(0, 32)}`;
+}
+
+export function lasBetalaToken(token: string, hemlighet: string): string | null {
+  return lasToken(token, (kortId) => betalaToken(kortId, hemlighet));
 }
 
 function lasToken(token: string, skapa: (kortId: string) => string): string | null {

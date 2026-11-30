@@ -2,7 +2,8 @@ import { reservAi } from "@/lib/ai";
 import type { Epost, Mejl } from "@/lib/epost";
 import { minnesFiler } from "./filer";
 import { minnesLagring, tomtMinne } from "./lagring";
-import type { AktivaTjanster } from "./tjanst";
+import { falskStripe, type StripeAnrop } from "@/lib/betalning/stripe";
+import type { AktivaTjanster, Betalning } from "./tjanst";
 import type { Arende } from "./status";
 import type { AnmalanData } from "./validering";
 
@@ -108,6 +109,20 @@ export function testTjanster(over: Partial<AktivaTjanster> = {}): AktivaTjanster
     cronHemlighet: null,
     granskareEpost: null,
     kontaktTill: null,
+    betalning: null,
     ...over,
+  };
+}
+
+/** Betalning på, med låtsas-Stripe som loggar anropen. */
+export function testBetalning(
+  logg: StripeAnrop[] = [],
+  felPa?: (a: StripeAnrop) => boolean,
+  redanGjorda?: Map<string, string>,
+): Betalning {
+  return {
+    stripe: falskStripe(logg, felPa, redanGjorda),
+    webhookHemlighet: "whsec_test",
+    saljare: { namn: "TK innovations", adress: "Eskilstuna" },
   };
 }

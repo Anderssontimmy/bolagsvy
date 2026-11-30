@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { granskaToken, lasGranskaToken, lasSidaToken, sidaToken, skapaKortId, utskickLage } from "./tjanst";
+import {
+  betalaToken,
+  betalningPa,
+  granskaToken,
+  hamtaTjanster,
+  lasBetalaToken,
+  lasGranskaToken,
+  lasSidaToken,
+  saljare,
+  sidaToken,
+  skapaKortId,
+  utskickLage,
+} from "./tjanst";
 
 const SKARP = {
   RESEND_API_KEY: "re", UTSKICK_FRAN: "a@b.se", SUPABASE_URL: "https://x", SUPABASE_SECRET_KEY: "s",
@@ -38,5 +50,56 @@ describe("granskningslänk", () => {
     expect(lasGranskaToken(g, "annan")).toBeNull();
     expect(lasSidaToken(g, "hemlis")).toBeNull();
     expect(lasGranskaToken(sidaToken("abcde23456", "hemlis"), "hemlis")).toBeNull();
+  });
+});
+
+describe("betalning", () => {
+  const SKARP = {
+    NODE_ENV: "production",
+    RESEND_API_KEY: "re",
+    UTSKICK_FRAN: "Halvhyra.se <anmalan@halvhyra.se>",
+    SUPABASE_URL: "https://p.supabase.co",
+    SUPABASE_SECRET_KEY: "sb",
+    SVAR_DOMAN: "halvhyra.se",
+    RESEND_WEBHOOK_SECRET: "wh",
+    CRON_SECRET: "cr",
+    LANK_HEMLIGHET: "lh",
+  };
+  const STRIPE = {
+    STRIPE_SECRET_KEY: "sk_live_x",
+    STRIPE_WEBHOOK_SECRET: "whsec_x",
+    SALJARE_NAMN: "TK innovations",
+    SALJARE_ADRESS: "Eskilstuna",
+    GRANSKARE_EPOST: "agare@exempel.se",
+  };
+
+  it("är av i skarpt läge utan Stripe-nycklar, säljaruppgifter eller granskare", () => {
+    const t = hamtaTjanster(SKARP);
+    expect(t.lage === "skarp" && t.betalning).toBeNull();
+    expect(betalningPa(SKARP)).toBe(false);
+    expect(betalningPa({ ...SKARP, ...STRIPE, SALJARE_ADRESS: "" })).toBe(false);
+    expect(betalningPa({ ...SKARP, ...STRIPE, GRANSKARE_EPOST: "" })).toBe(false);
+  });
+  it("är på i skarpt läge när allt finns", () => {
+    const t = hamtaTjanster({ ...SKARP, ...STRIPE });
+    expect(t.lage === "skarp" && t.betalning?.saljare).toEqual({ namn: "TK innovations", adress: "Eskilstuna" });
+    expect(t.lage === "skarp" && t.betalning?.webhookHemlighet).toBe("whsec_x");
+    expect(betalningPa({ ...SKARP, ...STRIPE })).toBe(true);
+    expect(saljare({ ...SKARP, ...STRIPE })).toEqual({ namn: "TK innovations", adress: "Eskilstuna" });
+  });
+  it("testläge: på bara med HALVHYRA_TESTBETALNING=ja, med låtsas-Stripe och testsäljare", () => {
+    const av = hamtaTjanster({ HALVHYRA_TESTLAGE: "ja", NODE_ENV: "production" });
+    expect(av.lage === "test" && av.betalning).toBeNull();
+    const pa = hamtaTjanster({ HALVHYRA_TESTLAGE: "ja", NODE_ENV: "production", HALVHYRA_TESTBETALNING: "ja" });
+    expect(pa.lage === "test" && pa.betalning?.webhookHemlighet).toBe("whsec_test");
+    expect(betalningPa({ HALVHYRA_TESTLAGE: "ja", NODE_ENV: "production", HALVHYRA_TESTBETALNING: "ja" })).toBe(true);
+    expect(saljare({ HALVHYRA_TESTLAGE: "ja", NODE_ENV: "production", HALVHYRA_TESTBETALNING: "ja" })?.namn).toBe("Testsäljare");
+  });
+  it("betalningstoken fungerar inte som sid- eller granskningstoken, och tvärtom", () => {
+    const b = betalaToken("abcde23456", "hemlis");
+    expect(lasBetalaToken(b, "hemlis")).toBe("abcde23456");
+    expect(lasBetalaToken(sidaToken("abcde23456", "hemlis"), "hemlis")).toBeNull();
+    expect(lasBetalaToken(granskaToken("abcde23456", "hemlis"), "hemlis")).toBeNull();
+    expect(lasBetalaToken(b, "annan")).toBeNull();
   });
 });
