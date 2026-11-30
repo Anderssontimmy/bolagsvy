@@ -4,7 +4,7 @@
  * Betalning: se docs/superpowers/specs/2026-11-30-betalning-design.md
  */
 import type { BristId } from "@/data/procentsatser";
-import { kravGranser, kravSpann } from "@/lib/betalning/pris";
+import { kravGranser, kravSpann, PRIS_MAX, PRIS_MIN } from "@/lib/betalning/pris";
 
 export const PAMINNELSE_EFTER_DAGAR = 7;
 /** Dagar efter anmälan då vi frågar kunden om bristen är åtgärdad. */
@@ -176,9 +176,20 @@ export function kanSvara(a: Arende): boolean {
   return a.utfall === null && (OPPEN.includes(a.status) || (a.status === "atgardad" && arBetald(a)));
 }
 
-/** Ett krav kan tas fram en gång per betalt ärende, efter att anmälan skickats och innan utfallet är markerat. */
+/**
+ * Ett krav kan tas fram en gång per betalt ärende, efter att anmälan skickats och innan utfallet är markerat.
+ * Kontrollerar inte kravets längd, se kanBegaraKravIdag.
+ */
 export function kanBegaraKrav(a: Arende): boolean {
   return arBetald(a) && a.kravStatus === null && a.utfall === null && SKICKAD.includes(a.status) && a.skickadDatum !== null;
+}
+
+/**
+ * Som kanBegaraKrav, men kravet måste gälla minst en dag (från anmälan till åtgärdsdagen, eller till idag).
+ * Ett krav för 0 dagar går inte att skicka (gränserna blir 0) och skulle stoppa garantin.
+ */
+export function kanBegaraKravIdag(a: Arende, idag: string): boolean {
+  return kanBegaraKrav(a) && dagarMellan(a.skickadDatum as string, a.atgardad ?? idag) >= 1;
 }
 
 /** Null betyder att händelsen inte är tillåten i ärendets läge. */
@@ -201,6 +212,7 @@ export function nastaSteg(a: Arende, h: Handelse): Steg | null {
       return { arende: { ...a, status: "avvisad", avvisadOrsak: h.orsak }, atgarder: [{ typ: "mejlaKund", mejl: "avvisad" }] };
     case "prisSatt":
       if (a.status !== "vantar_granskning") return null;
+      if (!Number.isInteger(h.pris) || h.pris < PRIS_MIN || h.pris > PRIS_MAX) return null;
       return {
         arende: {
           ...a,
@@ -229,11 +241,18 @@ export function nastaSteg(a: Arende, h: Handelse): Steg | null {
       const atgardat: Arende = { ...a, status: "atgardad", atgardad: h.datum, nastaPaminnelse: null };
       if (!arBetald(a)) return { arende: atgardat, atgarder: [{ typ: "mejlaKund", mejl: "avslutat" }] };
       if (a.utfall !== null) return { arende: atgardat, atgarder: [] };
+      // Åtgärdat samma dag som anmälan skickades: ingen nedsättning är möjlig, så hela priset betalas tillbaka.
+      if (a.kravStatus === null && dagarMellan(a.skickadDatum as string, h.datum) < 1) {
+        return {
+          arende: { ...atgardat, status: "avbruten" },
+          atgarder: [{ typ: "aterbetala", orsak: "mellanskillnad", belopp: "resten" }],
+        };
+      }
       const krav = kanBegaraKrav(atgardat) ? begarKrav(atgardat, h.idag) : { arende: atgardat, atgarder: [] };
       return { arende: krav.arende, atgarder: [{ typ: "mejlaKund", mejl: "atgardadBetald" }, ...krav.atgarder] };
     }
     case "kravBegart":
-      if (!kanBegaraKrav(a)) return null;
+      if (!kanBegaraKravIdag(a, h.idag)) return null;
       return begarKrav(a, h.idag);
     case "kravGodkant": {
       if (a.kravStatus !== "vantar_granskning" || a.utfall !== null || a.status === "avbruten") return null;
@@ -255,7 +274,7 @@ export function nastaSteg(a: Arende, h: Handelse): Steg | null {
       if (!arBetald(a) || a.utfall !== null || !SKICKAD.includes(a.status)) return null;
       if (!h.ja) {
         return {
-          arende: { ...a, utfall: "nej", utfallDatum: h.idag },
+          arende: { ...a, utfall: "nej", utfallDatum: h.idag, nastaPaminnelse: null },
           atgarder: [{ typ: "mejlaKund", mejl: "utfallNej" }, { typ: "aterbetala", orsak: "nej", belopp: "resten" }],
         };
       }
@@ -264,7 +283,7 @@ export function nastaSteg(a: Arende, h: Handelse): Steg | null {
       if (a.pris !== null && h.belopp < a.pris) {
         atgarder.push({ typ: "aterbetala", orsak: "mellanskillnad", belopp: a.pris - h.belopp });
       }
-      return { arende: { ...a, utfall: "ja", utfallBelopp: h.belopp, utfallDatum: h.idag }, atgarder };
+      return { arende: { ...a, utfall: "ja", utfallBelopp: h.belopp, utfallDatum: h.idag, nastaPaminnelse: null }, atgarder };
     }
     case "allaPengarTillbaka":
       if (!arBetald(a) || a.status === "avbruten") return null;

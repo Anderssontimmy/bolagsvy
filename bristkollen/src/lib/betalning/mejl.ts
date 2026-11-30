@@ -125,7 +125,7 @@ Vi har skickat ett krav i ditt namn till ${a.hyresvardNamn} på ${kronor(a.kravB
 
 Beloppet är en uppskattning. Vi kan inte lova att hyresvärden går med på kravet.
 
-Pengarna tillbaka: har hyresvärden inte gått med på sänkt hyra senast ${datum(a.garantiSlut)} får du tillbaka hela beloppet du betalade.
+Pengarna tillbaka: har hyresvärden inte gått med på sänkt hyra före ${datum(a.garantiSlut)} får du tillbaka hela beloppet du betalade.
 
 ${HYRAN}
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dagarMellan, nastaSteg, plusDagar, type Arende } from "./status";
+import { dagarMellan, kanBegaraKravIdag, nastaSteg, plusDagar, type Arende } from "./status";
 import { exempelArende } from "./testdata";
 
 const SKICKAD = "2026-12-01";
@@ -180,11 +180,11 @@ describe("betalning", () => {
     expect(steg?.atgarder).toEqual([{ typ: "skickaAnmalan" }, { typ: "mejlaKund", mejl: "skickad" }]);
   });
   it("skickar ingenting om betalningen inte är registrerad", () => {
-    expect(nastaSteg(vantarBetalning(), { typ: "betald", nu: "x", idag: "2026-12-02" })).toBeNull();
+    expect(nastaSteg(vantarBetalning(), { typ: "betald", nu: "2026-12-02T10:00:01.000Z", idag: "2026-12-02" })).toBeNull();
   });
   it("godtar en betalning som kommer efter att ärendet stängts", () => {
     const stangt = { ...vantarBetalning(), status: "obetald" as const, betald: "2026-12-16T10:00:00.000Z" };
-    expect(nastaSteg(stangt, { typ: "betald", nu: "x", idag: "2026-12-16" })?.arende.status).toBe("skickad");
+    expect(nastaSteg(stangt, { typ: "betald", nu: "2026-12-16T10:00:01.000Z", idag: "2026-12-16" })?.arende.status).toBe("skickad");
   });
   it("påminner kunden dag 7, en gång", () => {
     expect(kontroll(vantarBetalning(), "2026-12-07")?.atgarder).toEqual([]);
@@ -205,6 +205,23 @@ describe("betalning", () => {
     const steg = kontroll(betaldEjSkickad, "2026-12-03");
     expect(steg?.arende.status).toBe("skickad");
     expect(steg?.atgarder).toEqual([{ typ: "skickaAnmalan" }, { typ: "mejlaKund", mejl: "skickad" }]);
+  });
+  it("försöker skicka igen även om ärendet hann stängas som obetalt innan betalningen registrerades", () => {
+    const stangtMenBetalt = { ...vantarBetalning(), status: "obetald" as const, betald: "2026-12-16T10:00:00.000Z" };
+    const steg = kontroll(stangtMenBetalt, "2026-12-17");
+    expect(steg?.arende.status).toBe("skickad");
+    expect(steg?.atgarder).toEqual([{ typ: "skickaAnmalan" }, { typ: "mejlaKund", mejl: "skickad" }]);
+  });
+  it("godtar bara hela priser mellan 195 och 5 000 kr", () => {
+    expect(nastaSteg(granskas(), { typ: "prisSatt", pris: 194, idag: "2026-12-01" })).toBeNull();
+    expect(nastaSteg(granskas(), { typ: "prisSatt", pris: 5001, idag: "2026-12-01" })).toBeNull();
+    expect(nastaSteg(granskas(), { typ: "prisSatt", pris: 600.5, idag: "2026-12-01" })).toBeNull();
+    expect(nastaSteg(granskas(), { typ: "prisSatt", pris: 195, idag: "2026-12-01" })?.arende.pris).toBe(195);
+    expect(nastaSteg(granskas(), { typ: "prisSatt", pris: 5000, idag: "2026-12-01" })?.arende.pris).toBe(5000);
+  });
+  it("skickar inte anmälan en andra gång när ett betalt ärende redan är skickat", () => {
+    const redanSkickat = { ...vantarBetalning(), status: "skickad" as const, betald: "2026-12-02T10:00:00.000Z" };
+    expect(nastaSteg(redanSkickat, { typ: "betald", nu: "2026-12-03T10:00:00.000Z", idag: "2026-12-03" })).toBeNull();
   });
 });
 
@@ -326,5 +343,41 @@ describe("krav, utfall och garanti", () => {
     const steg = nastaSteg(ja, { typ: "kundenAtgardad", datum: "2026-12-10", idag: "2026-12-12" });
     expect(steg?.arende).toMatchObject({ status: "atgardad", atgardad: "2026-12-10", nastaPaminnelse: null, kravStatus: null });
     expect(steg?.atgarder).toEqual([]);
+  });
+  it("kravet måste gälla minst en dag", () => {
+    expect(nastaSteg(betalt(), { typ: "kravBegart", idag: "2026-12-01" })).toBeNull();
+    const dag1 = nastaSteg(betalt(), { typ: "kravBegart", idag: "2026-12-02" });
+    expect(dag1?.arende).toMatchObject({ kravStatus: "vantar_granskning", kravFran: "2026-12-01", kravTill: "2026-12-02" });
+  });
+  it("kanBegaraKravIdag: inte dag 0, inte i obetalda ärenden", () => {
+    expect(kanBegaraKravIdag(betalt(), "2026-12-01")).toBe(false);
+    expect(kanBegaraKravIdag(betalt(), "2026-12-02")).toBe(true);
+    expect(kanBegaraKravIdag(skickat(), "2026-12-02")).toBe(false);
+  });
+  it("åtgärdat samma dag som anmälan skickades: hela priset tillbaka, inget krav", () => {
+    const steg = nastaSteg(betalt(), { typ: "kundenAtgardad", datum: "2026-12-01", idag: "2026-12-01" });
+    expect(steg?.arende).toMatchObject({ status: "avbruten", atgardad: "2026-12-01", nastaPaminnelse: null, kravStatus: null });
+    expect(steg?.atgarder).toEqual([{ typ: "aterbetala", orsak: "mellanskillnad", belopp: "resten" }]);
+    expect(kontroll(steg!.arende, "2026-12-10")?.atgarder).toEqual([]);
+  });
+  it("åtgärdat dagen efter anmälan: kravet tas fram som vanligt", () => {
+    const steg = nastaSteg(betalt(), { typ: "kundenAtgardad", datum: "2026-12-02", idag: "2026-12-02" });
+    expect(steg?.arende).toMatchObject({ status: "atgardad", kravStatus: "vantar_granskning", kravTill: "2026-12-02" });
+    expect(steg?.atgarder).toEqual([{ typ: "mejlaKund", mejl: "atgardadBetald" }, { typ: "mejlaGranskareKrav" }]);
+  });
+  it("utfallet stoppar påminnelsen till hyresvärden", () => {
+    expect(betalt().nastaPaminnelse).toBe("2026-12-08");
+    const ja = nastaSteg(betalt(), { typ: "utfallMarkerat", ja: true, belopp: 2000, idag: "2026-12-05" });
+    expect(ja?.arende.nastaPaminnelse).toBeNull();
+    const nej = nastaSteg(betalt(), { typ: "utfallMarkerat", ja: false, belopp: null, idag: "2026-12-05" });
+    expect(nej?.arende.nastaPaminnelse).toBeNull();
+  });
+  it("ja kräver ett helt belopp på minst 1 kr", () => {
+    for (const belopp of [0, -5, 1.5]) {
+      expect(nastaSteg(betalt(), { typ: "utfallMarkerat", ja: true, belopp, idag: "2026-12-05" })).toBeNull();
+    }
+  });
+  it("obetalda ärenden kan inte få alla pengar tillbaka", () => {
+    expect(nastaSteg(skickat(), { typ: "allaPengarTillbaka" })).toBeNull();
   });
 });
