@@ -1884,7 +1884,22 @@ describe("stripeKlient", () => {
     expect(r).toEqual({ id: "re_1", status: "succeeded" });
     expect(fangat[0].url).toBe("https://api.stripe.com/v1/refunds");
     expect(fangat[0].headers["Idempotency-Key"]).toBe("aterbetalning-r1");
-    expect(Object.fromEntries(fangat[0].body)).toEqual({ payment_intent: "pi_1", amount: "30000" });
+    expect(Object.fromEntries(fangat[0].body)).toEqual({ payment_intent: "pi_1", amount: "30000", "metadata[nyckel]": "aterbetalning-r1" });
+  });
+  it("hittar en tidigare återbetalning med samma nyckel, men inte misslyckade", async () => {
+    const { fangat, fetchFn } = falskFetch({
+      data: [
+        { id: "re_misslyckad", status: "failed", metadata: { nyckel: "aterbetalning-r1" } },
+        { id: "re_annan", status: "succeeded", metadata: { nyckel: "aterbetalning-r2" } },
+        { id: "re_ratt", status: "succeeded", metadata: { nyckel: "aterbetalning-r1" } },
+      ],
+    });
+    const klient = stripeKlient("sk_test_x", fetchFn);
+    expect(await klient.hittaAterbetalning("pi_1", "aterbetalning-r1")).toEqual({ id: "re_ratt" });
+    expect(await klient.hittaAterbetalning("pi_1", "aterbetalning-r9")).toBeNull();
+    expect(fangat[0].url).toBe("https://api.stripe.com/v1/refunds?payment_intent=pi_1&limit=100");
+    expect(fangat[0].method).toBe("GET");
+    expect(fangat[0].headers.Authorization).toBe("Bearer sk_test_x");
   });
   it("kastar fel vid fel svar och vid misslyckad återbetalning", async () => {
     await expect(stripeKlient("k", falskFetch({ error: {} }, 402).fetchFn).skapaSession(SESSION)).rejects.toThrow(/402/);
@@ -1899,6 +1914,13 @@ describe("falskStripe", () => {
     expect((await s.skapaSession(SESSION)).id).toMatch(/^cs_test_/);
     await expect(s.aterbetala({ betalning: "pi", belopp: 1, nyckel: "n" })).rejects.toThrow();
     expect(logg.map((x) => x.typ)).toEqual(["session"]);
+  });
+  it("hittar återbetalningar som gjorts tidigare eller angetts som redan gjorda", async () => {
+    const s = falskStripe([], undefined, new Map([["gammal", "re_gammal"]]));
+    expect(await s.hittaAterbetalning("pi", "gammal")).toEqual({ id: "re_gammal" });
+    expect(await s.hittaAterbetalning("pi", "ny")).toBeNull();
+    const r = await s.aterbetala({ betalning: "pi", belopp: 1, nyckel: "ny" });
+    expect(await s.hittaAterbetalning("pi", "ny")).toEqual({ id: r.id });
   });
 });
 
@@ -1959,10 +1981,23 @@ export type AterbetalningIn = { betalning: string; belopp: number; nyckel: strin
 
 export interface StripeKlient {
   skapaSession(in_: SessionIn): Promise<{ id: string; url: string }>;
+  /** Nyckeln skickas både som idempotensnyckel och som metadata, så att återbetalningen går att hitta igen. */
   aterbetala(in_: AterbetalningIn): Promise<{ id: string; status: string }>;
+  /**
+   * Finns redan en återbetalning med den här nyckeln för betalningen? Används före ett nytt försök, eftersom
+   * Stripe bara minns idempotensnycklar i ungefär 24 timmar.
+   */
+  hittaAterbetalning(betalning: string, nyckel: string): Promise<{ id: string } | null>;
 }
 
 export function stripeKlient(nyckel: string, fetchFn: typeof fetch = fetch): StripeKlient {
+  async function hamta(sokvag: string) {
+    const svar = await fetchFn(`${BAS}${sokvag}`, {
+      headers: { Authorization: `Bearer ${nyckel}`, "Stripe-Version": STRIPE_VERSION },
+    });
+    if (!svar.ok) throw new Error(`Stripe svarade ${svar.status}`);
+    return (await svar.json()) as Record<string, unknown>;
+  }
   async function post(sokvag: string, falt: Record<string, string>, idempotens?: string) {
     const svar = await fetchFn(`${BAS}${sokvag}`, {
       method: "POST",
@@ -1999,21 +2034,44 @@ export function stripeKlient(nyckel: string, fetchFn: typeof fetch = fetch): Str
       return { id: j.id, url: j.url };
     },
     async aterbetala(r) {
-      const j = await post("/refunds", { payment_intent: r.betalning, amount: String(Math.round(r.belopp * 100)) }, r.nyckel);
+      const j = await post(
+        "/refunds",
+        { payment_intent: r.betalning, amount: String(Math.round(r.belopp * 100)), "metadata[nyckel]": r.nyckel },
+        r.nyckel,
+      );
       const status = String(j.status);
       // Klarna och liknande kan ge "pending" – pengarna är på väg. Bara failed och canceled är fel.
       if (status === "failed" || status === "canceled") throw new Error(`Återbetalningen ${status}`);
       return { id: String(j.id), status };
+    },
+    async hittaAterbetalning(betalning, nyckelAttHitta) {
+      const j = await hamta(`/refunds?payment_intent=${encodeURIComponent(betalning)}&limit=100`);
+      const lista = Array.isArray(j.data) ? (j.data as { id?: unknown; status?: unknown; metadata?: { nyckel?: unknown } }[]) : [];
+      const traff = lista.find(
+        (r) => r.metadata?.nyckel === nyckelAttHitta && r.status !== "failed" && r.status !== "canceled" && typeof r.id === "string",
+      );
+      return traff ? { id: traff.id as string } : null;
     },
   };
 }
 
 export type StripeAnrop = { typ: "session"; in_: SessionIn } | { typ: "aterbetalning"; in_: AterbetalningIn };
 
-/** Låtsas-Stripe för testläget och testerna. felPa gör att vissa anrop misslyckas. */
-export function falskStripe(logg: StripeAnrop[] = [], felPa?: (a: StripeAnrop) => boolean): StripeKlient {
+/**
+ * Låtsas-Stripe för testläget och testerna. felPa gör att vissa anrop misslyckas.
+ * redanGjorda: återbetalningar som "redan finns hos Stripe" (nyckel → id), för att testa nya försök.
+ */
+export function falskStripe(
+  logg: StripeAnrop[] = [],
+  felPa?: (a: StripeAnrop) => boolean,
+  redanGjorda: Map<string, string> = new Map(),
+): StripeKlient {
   let n = 0;
   return {
+    async hittaAterbetalning(_betalning, nyckel) {
+      const id = redanGjorda.get(nyckel);
+      return id ? { id } : null;
+    },
     async skapaSession(in_) {
       const anrop: StripeAnrop = { typ: "session", in_ };
       if (felPa?.(anrop)) throw new Error("Stripe svarade 500");
@@ -2026,6 +2084,7 @@ export function falskStripe(logg: StripeAnrop[] = [], felPa?: (a: StripeAnrop) =
       if (felPa?.(anrop)) throw new Error("Stripe svarade 500");
       logg.push(anrop);
       n++;
+      redanGjorda.set(in_.nyckel, `re_test_${n}`);
       return { id: `re_test_${n}`, status: "succeeded" };
     },
   };
@@ -2062,7 +2121,7 @@ export async function verifieraStripeSignatur(
 - [ ] **Step 4: Kör testerna**
 
 Run: `npx vitest run src/lib/betalning/stripe.test.ts`
-Expected: PASS (9 tester).
+Expected: PASS (11 tester).
 
 - [ ] **Step 5: Commit**
 
@@ -2121,6 +2180,9 @@ Lägg till sist i `describe("minnesLagring", …)`:
     await l.uppdateraBetalning("r1", { status: "misslyckad" });
     expect((await l.betalningar(a.id)).map((b) => b.id)).toEqual(["b1", "r1", "r2"]);
     expect((await l.misslyckadeAterbetalningar()).map((b) => b.id)).toEqual(["r1"]);
+    // r2 har väntat sedan 2026-12-02 10:00 – med en gräns efter det räknas den som fastnad.
+    expect((await l.misslyckadeAterbetalningar("2026-12-01T00:00:00.000Z")).map((b) => b.id)).toEqual(["r1"]);
+    expect((await l.misslyckadeAterbetalningar("2026-12-03T00:00:00.000Z")).map((b) => b.id)).toEqual(["r1", "r2"]);
     expect((await l.hamtaViaId(a.id))?.kortId).toBe(a.kortId);
   });
   it("samma sorts återbetalning kan bara göras en gång per ärende, utom för dubbelbetalningar", async () => {
@@ -2180,11 +2242,13 @@ Lägg till sist i `describe("supabaseLagring", …)`:
     expect(await falsk([]).l.laggTillBetalning(betalning())).toBe("dubblett");
   });
   it("409 från databasen (samma sorts återbetalning finns) räknas som dubblett, andra fel kastas", async () => {
-    const med = (status: number) =>
-      supabaseLagring("https://p.supabase.co", "sb_secret", (async () => new Response("{}", { status })) as unknown as typeof fetch);
+    const med = (status: number, kropp: object) =>
+      supabaseLagring("https://p.supabase.co", "sb_secret", (async () => new Response(JSON.stringify(kropp), { status })) as unknown as typeof fetch);
     const rad = betalning({ id: "r1", typ: "aterbetalning", stripeId: null, status: "vantar", orsak: "nej" });
-    expect(await med(409).laggTillBetalning(rad)).toBe("dubblett");
-    await expect(med(500).laggTillBetalning(rad)).rejects.toThrow(/500/);
+    expect(await med(409, { code: "23505" }).laggTillBetalning(rad)).toBe("dubblett");
+    // 409 av annan orsak (till exempel ett ärende som raderats samtidigt, 23503) är ett riktigt fel.
+    await expect(med(409, { code: "23503" }).laggTillBetalning(rad)).rejects.toThrow(/409/);
+    await expect(med(500, {}).laggTillBetalning(rad)).rejects.toThrow(/500/);
   });
   it("hämtar misslyckade återbetalningar och uppdaterar en rad", async () => {
     const { anrop, l } = falsk([]);
@@ -2192,6 +2256,13 @@ Lägg till sist i `describe("supabaseLagring", …)`:
     await l.uppdateraBetalning("r1", { status: "klar", stripeId: "re_1" });
     expect(anrop[0].url).toBe("https://p.supabase.co/rest/v1/halvhyra_betalning?typ=eq.aterbetalning&status=eq.misslyckad&select=*&order=skapad.asc");
     expect(anrop[1]).toMatchObject({ url: "https://p.supabase.co/rest/v1/halvhyra_betalning?id=eq.r1", method: "PATCH", body: { status: "klar", stripe_id: "re_1" } });
+  });
+  it("tar med återbetalningar som fastnat som väntande före en viss tid", async () => {
+    const { anrop, l } = falsk([]);
+    await l.misslyckadeAterbetalningar("2026-12-01T10:00:00.000Z");
+    expect(decodeURIComponent(anrop[0].url)).toBe(
+      "https://p.supabase.co/rest/v1/halvhyra_betalning?typ=eq.aterbetalning&or=(status.eq.misslyckad,and(status.eq.vantar,uppdaterad.lt.2026-12-01T10:00:00.000Z))&select=*&order=skapad.asc",
+    );
   });
 ```
 
@@ -2258,7 +2329,11 @@ export interface ArendeLagring {
   laggTillBetalning(b: Betalningsrad): Promise<"ny" | "dubblett">;
   uppdateraBetalning(id: string, andring: Partial<Betalningsrad>): Promise<void>;
   betalningar(arendeId: string): Promise<Betalningsrad[]>;
-  misslyckadeAterbetalningar(): Promise<Betalningsrad[]>;
+  /**
+   * Återbetalningar att försöka igen: misslyckade, och – om fastnadeFore anges – väntande som inte har ändrats sedan
+   * dess (till exempel om processen dog mellan sparandet och Stripes svar).
+   */
+  misslyckadeAterbetalningar(fastnadeFore?: string): Promise<Betalningsrad[]>;
   /**
    * Ärenden som den dagliga körningen ska titta på: öppna, väntar på betalning, betalda men inte skickade,
    * och betalda åtgärdade ärenden utan utfall.
@@ -2331,8 +2406,14 @@ Ersätt `aktiva` och `radera` i `minnesLagring` med:
     async betalningar(arendeId) {
       return minne.betalningar.filter((b) => b.arendeId === arendeId).sort((a, b) => a.skapad.localeCompare(b.skapad)).map((b) => ({ ...b }));
     },
-    async misslyckadeAterbetalningar() {
-      return minne.betalningar.filter((b) => b.typ === "aterbetalning" && b.status === "misslyckad").map((b) => ({ ...b }));
+    async misslyckadeAterbetalningar(fastnadeFore) {
+      return minne.betalningar
+        .filter(
+          (b) =>
+            b.typ === "aterbetalning" &&
+            (b.status === "misslyckad" || (fastnadeFore !== undefined && b.status === "vantar" && b.uppdaterad < fastnadeFore)),
+        )
+        .map((b) => ({ ...b }));
     },
     async radera(id) {
       minne.arenden.delete(id);
@@ -2343,6 +2424,21 @@ Ersätt `aktiva` och `radera` i `minnesLagring` med:
 ```
 
 (Ta bort den gamla `utgangna` i `minnesLagring`, den finns nu i blocket ovan.)
+
+I `supabaseLagring`, i funktionen `anrop`, ersätt raden
+
+```ts
+    if (!svar.ok) throw new Error(`Supabase svarade ${svar.status}`);
+```
+
+med (felkoden från Postgres, till exempel 23505, följer med i felmeddelandet):
+
+```ts
+    if (!svar.ok) {
+      const kod = ((await svar.json().catch(() => null)) as { code?: unknown } | null)?.code;
+      throw new Error(`Supabase svarade ${svar.status}${typeof kod === "string" ? ` (${kod})` : ""}`);
+    }
+```
 
 I `supabaseLagring`, lägg till efter `async skapa(a) { … },`:
 
@@ -2371,8 +2467,9 @@ Lägg till före `async radera(arendeId) {` i `supabaseLagring`:
         })) as unknown[];
         return svar.length === 0 ? "dubblett" : "ny";
       } catch (e) {
-        // 409: samma sorts återbetalning finns redan för ärendet (unikt index halvhyra_betalning_en_aterbetalning).
-        if (e instanceof Error && e.message.includes("409")) return "dubblett";
+        // 23505 (unik nyckel): samma sorts återbetalning finns redan (index halvhyra_betalning_en_aterbetalning).
+        // Andra fel, även andra 409 (till exempel 23503 när ärendet raderats samtidigt), kastas vidare.
+        if (e instanceof Error && e.message.includes("(23505)")) return "dubblett";
         throw e;
       }
     },
@@ -2380,8 +2477,12 @@ Lägg till före `async radera(arendeId) {` i `supabaseLagring`:
       await anrop(`/halvhyra_betalning?id=eq.${id(radId)}`, { method: "PATCH", body: tillRad(andring), prefer: "return=minimal" });
     },
     betalningar: (arendeId) => rader<Betalningsrad>(`/halvhyra_betalning?arende_id=eq.${id(arendeId)}&select=*&order=skapad.asc`),
-    misslyckadeAterbetalningar: () =>
-      rader<Betalningsrad>("/halvhyra_betalning?typ=eq.aterbetalning&status=eq.misslyckad&select=*&order=skapad.asc"),
+    misslyckadeAterbetalningar: (fastnadeFore) =>
+      rader<Betalningsrad>(
+        fastnadeFore === undefined
+          ? "/halvhyra_betalning?typ=eq.aterbetalning&status=eq.misslyckad&select=*&order=skapad.asc"
+          : `/halvhyra_betalning?typ=eq.aterbetalning&or=(status.eq.misslyckad,and(status.eq.vantar,uppdaterad.lt.${id(fastnadeFore)}))&select=*&order=skapad.asc`,
+      ),
 ```
 
 Lägg till samma regel i databasen. I `supabase/2026-11-30-betalning.sql` (inom `begin;` … `commit;`) och i `supabase/schema.sql`, direkt före raden `alter table public.halvhyra_betalning enable row level security;`:
@@ -2554,8 +2655,16 @@ I `src/lib/arende/testdata.ts`, lägg till `betalning: null,` i `testTjanster` f
 
 ```ts
 /** Betalning på, med låtsas-Stripe som loggar anropen. */
-export function testBetalning(logg: StripeAnrop[] = [], felPa?: (a: StripeAnrop) => boolean): Betalning {
-  return { stripe: falskStripe(logg, felPa), webhookHemlighet: "whsec_test", saljare: { namn: "TK innovations", adress: "Eskilstuna" } };
+export function testBetalning(
+  logg: StripeAnrop[] = [],
+  felPa?: (a: StripeAnrop) => boolean,
+  redanGjorda?: Map<string, string>,
+): Betalning {
+  return {
+    stripe: falskStripe(logg, felPa, redanGjorda),
+    webhookHemlighet: "whsec_test",
+    saljare: { namn: "TK innovations", adress: "Eskilstuna" },
+  };
 }
 ```
 
@@ -2618,10 +2727,10 @@ describe("kvarAttAterbetala", () => {
   });
 });
 
-async function med(rader: Betalningsrad[], felPa?: (x: StripeAnrop) => boolean) {
+async function med(rader: Betalningsrad[], felPa?: (x: StripeAnrop) => boolean, redanGjorda?: Map<string, string>) {
   const logg: StripeAnrop[] = [];
   const skickat: Mejl[] = [];
-  const t = testTjanster({ epost: falskEpost(skickat), betalning: testBetalning(logg, felPa), granskareEpost: "agare@exempel.se" });
+  const t = testTjanster({ epost: falskEpost(skickat), betalning: testBetalning(logg, felPa, redanGjorda), granskareEpost: "agare@exempel.se" });
   await t.lagring.skapa(a);
   for (const r of rader) await t.lagring.laggTillBetalning(r);
   return { t, logg, skickat };
@@ -2660,9 +2769,29 @@ describe("aterbetala", () => {
   it("ett nytt försök med samma rad använder samma idempotensnyckel", async () => {
     const { t, logg } = await med([rad({}), rad({ id: "r9", typ: "aterbetalning", belopp: 900, orsak: "nej", stripeId: null, status: "misslyckad" })]);
     const [misslyckad] = await t.lagring.misslyckadeAterbetalningar();
-    expect((await skickaAterbetalning(t, a, misslyckad, BAS)).status).toBe("klar");
+    expect((await skickaAterbetalning(t, a, misslyckad, BAS, true)).status).toBe("klar");
     expect(logg[0]).toMatchObject({ in_: { nyckel: "aterbetalning-r9" } });
     expect(await t.lagring.misslyckadeAterbetalningar()).toEqual([]);
+  });
+  it("ett nytt försök som hittar återbetalningen hos Stripe skapar ingen ny", async () => {
+    const { t, logg } = await med(
+      [rad({}), rad({ id: "r9", typ: "aterbetalning", belopp: 900, orsak: "nej", stripeId: null, status: "misslyckad" })],
+      undefined,
+      new Map([["aterbetalning-r9", "re_gammal"]]),
+    );
+    const [misslyckad] = await t.lagring.misslyckadeAterbetalningar();
+    expect(await skickaAterbetalning(t, a, misslyckad, BAS, true)).toMatchObject({ status: "klar", stripeId: "re_gammal" });
+    expect(logg).toEqual([]);
+  });
+  it("en dubblett vars rad inte är klar skickas nu, utan att en ny rad skapas", async () => {
+    const { t, logg } = await med([
+      rad({}),
+      rad({ id: "r7", typ: "aterbetalning", belopp: 300, orsak: "mellanskillnad", stripeId: null, status: "vantar" }),
+    ]);
+    const r = await aterbetala(t, a, { orsak: "mellanskillnad", belopp: 300 }, BAS);
+    expect(r).toMatchObject({ id: "r7", status: "klar" });
+    expect(logg).toMatchObject([{ typ: "aterbetalning", in_: { nyckel: "aterbetalning-r7", belopp: 300 } }]);
+    expect((await t.lagring.betalningar(a.id)).filter((b) => b.typ === "aterbetalning")).toHaveLength(1);
   });
   it("dubbelbetalning: betalar tillbaka just den betalningen", async () => {
     const { t, logg } = await med([rad({})]);
@@ -2735,17 +2864,32 @@ export async function aterbetala(t: AktivaTjanster, a: Arende, begaran: Begaran,
     skapad: nu,
     uppdaterad: nu,
   };
-  // Dubblett: samma sorts återbetalning är redan gjord eller på väg (dubbelklick, eller ett tidigare försök
-  // där återbetalningen gick igenom men ärendet inte hann sparas). Gör ingenting en gång till.
-  if ((await t.lagring.laggTillBetalning(rad)) === "dubblett") return null;
+  if ((await t.lagring.laggTillBetalning(rad)) === "dubblett") {
+    // Samma sorts återbetalning finns redan (dubbelklick, eller ett tidigare försök där ärendet inte hann sparas).
+    // Är den inte klar skickar vi den befintliga raden – efter att ha kontrollerat att Stripe inte redan har den.
+    const befintlig = (await t.lagring.betalningar(a.id)).find((r) => r.typ === "aterbetalning" && r.orsak === begaran.orsak);
+    return befintlig && befintlig.status !== "klar" ? skickaAterbetalning(t, a, befintlig, bas, true) : null;
+  }
   return skickaAterbetalning(t, a, rad, bas);
 }
 
-/** Skickar en sparad återbetalning till Stripe. Används också när den dagliga körningen försöker igen. */
-export async function skickaAterbetalning(t: AktivaTjanster, a: Arende, rad: Betalningsrad, bas: string): Promise<Betalningsrad> {
+/**
+ * Skickar en sparad återbetalning till Stripe. Används också när den dagliga körningen försöker igen.
+ * kontrolleraForst: titta först om Stripe redan har en återbetalning med radens nyckel (Stripe minns
+ * idempotensnycklar bara i ungefär 24 timmar, och ett tidigare svar kan ha gått förlorat).
+ */
+export async function skickaAterbetalning(
+  t: AktivaTjanster,
+  a: Arende,
+  rad: Betalningsrad,
+  bas: string,
+  kontrolleraForst = false,
+): Promise<Betalningsrad> {
   if (!t.betalning || !rad.stripeBetalning) return rad;
+  const nyckel = `aterbetalning-${rad.id}`;
   try {
-    const svar = await t.betalning.stripe.aterbetala({ betalning: rad.stripeBetalning, belopp: rad.belopp, nyckel: `aterbetalning-${rad.id}` });
+    const tidigare = kontrolleraForst ? await t.betalning.stripe.hittaAterbetalning(rad.stripeBetalning, nyckel) : null;
+    const svar = tidigare ?? (await t.betalning.stripe.aterbetala({ betalning: rad.stripeBetalning, belopp: rad.belopp, nyckel }));
     const uppdaterad = new Date().toISOString();
     await t.lagring.uppdateraBetalning(rad.id, { status: "klar", stripeId: svar.id, uppdaterad });
     const lank = `${bas}/arende#${sidaToken(a.kortId, t.lankHemlighet)}`;
@@ -4036,16 +4180,22 @@ describe("betalningssidan", () => {
     expect(efter).toMatchObject({ kravStatus: "vantar_granskning", kanBegaraKrav: false });
     expect((await json(sida, { token: sid, handling: "krav" })).status).toBe(409);
   });
-  it("åtgärdat samma dag som anmälan: hela priset tillbaka och ärendet avslutat", async () => {
+  it("åtgärdat samma dag som anmälan: ägaren avgör, och kan betala tillbaka allt", async () => {
     const { b, g, sid } = await vantarBetalning();
     await json(simulera, { token: b, direkt: true });
     const idag = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm" }).format(new Date());
     const kund = await (await json(sida, { token: sid, handling: "atgardad", datum: idag })).json();
-    expect(kund).toMatchObject({ status: "avbruten", kravStatus: null });
-    const vy = await (await json(granska, { token: g })).json();
+    expect(kund).toMatchObject({ status: "atgardad", kravStatus: "vantar_granskning" });
+    let vy = await (await json(granska, { token: g })).json();
+    // 0 dagar: inget krav kan skickas, ingen automatisk återbetalning.
+    expect(vy.kravGranser).toEqual({ min: 1, max: 0 });
+    expect(vy.betalningar.map((r: { typ: string }) => r.typ)).toEqual(["betalning"]);
+    expect((await json(granska, { token: g, handling: "krav", belopp: "1" })).status).toBe(409);
+    vy = await (await json(granska, { token: g, handling: "allt_tillbaka" })).json();
+    expect(vy.status).toBe("avbruten");
     expect(vy.betalningar.map((r: { typ: string; belopp: number; orsak: string | null }) => [r.typ, r.belopp, r.orsak])).toEqual([
       ["betalning", 900, null],
-      ["aterbetalning", 900, "mellanskillnad"],
+      ["aterbetalning", 900, "manuell"],
     ]);
   });
 });
@@ -4412,14 +4562,16 @@ Ersätt raden `  return Response.json({ raderade, behandlade, fel });` med:
 ```ts
   let aterbetalningar = 0;
   if (t.betalning) {
-    for (const rad of await t.lagring.misslyckadeAterbetalningar()) {
+    // Misslyckade, plus väntande som fastnat i mer än en timme. Stripe kontrolleras först (kontrolleraForst).
+    const fastnadeFore = new Date(nu.getTime() - 60 * 60 * 1000).toISOString();
+    for (const rad of await t.lagring.misslyckadeAterbetalningar(fastnadeFore)) {
       const a = rad.arendeId ? await t.lagring.hamtaViaId(rad.arendeId) : null;
       if (!a) {
         console.error(`Återbetalning ${rad.id} saknar ärende – kontrollera i Stripe.`);
         fel++;
         continue;
       }
-      if ((await skickaAterbetalning(t, a, rad, brand.url)).status === "klar") aterbetalningar++;
+      if ((await skickaAterbetalning(t, a, rad, brand.url, true)).status === "klar") aterbetalningar++;
       else fel++;
     }
   }
@@ -4814,7 +4966,11 @@ export function GranskaSida() {
             Period: {d(vy.kravFran)} till och med {d(vy.kravTill)}.
           </p>
           {forKortPeriod || !vy.kravGranser ? (
-            <p className="text-dampad">Perioden är för kort för ett krav. Markera hyresvärdens besked nedan i stället.</p>
+            <p className="text-dampad">
+              Perioden är för kort för ett krav – bristen åtgärdades samma dag som anmälan skickades. Du avgör: tryck
+              Betala tillbaka allt längre ner om kunden ska få pengarna tillbaka, eller markera hyresvärdens besked om
+              hyresvärden ändå har gått med på sänkt hyra.
+            </p>
           ) : (
             <form onSubmit={skicka("krav", { handling: "krav", belopp: kravBelopp })} className="space-y-3">
               <p className="text-dampad">
