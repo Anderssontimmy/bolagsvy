@@ -55,7 +55,7 @@ Det här ingår:
 - Vi tar emot hyresvärdens svar och mejlar dig när något händer.
 - Vi skickar ett krav på hyresnedsättning i ditt namn när bristen är åtgärdad, eller senast 45 dagar efter anmälan.
 
-Pengarna tillbaka: säger hyresvärden nej, eller har hyresvärden inte gått med på sänkt hyra inom 60 dagar efter kravet, får du tillbaka hela beloppet. Blir nedsättningen lägre än priset får du tillbaka mellanskillnaden.
+Pengarna tillbaka: säger hyresvärden nej, eller har hyresvärden inte gått med på sänkt hyra inom 60 dagar efter kravet, får du tillbaka hela beloppet. Blir nedsättningen lägre än priset får du tillbaka mellanskillnaden. Vi kan inte lova att hyresvärden går med på sänkt hyra – garantin gäller pengarna du betalar.
 
 Betala här. Länken gäller till och med ${datum(a.betalaSenast)}:
 ${betalaLank}
@@ -138,9 +138,11 @@ export function mejlUtfallJa(a: Kund, lank: string): Mejltext {
     amne: "Hyresvärden har gått med på sänkt hyra",
     text: `${hej(a)}
 
-Hyresvärden har gått med på att sänka hyran med ${kronor(a.utfallBelopp ?? 0)}. Kontrollera att nedsättningen syns på din hyresavi.
+Hyresvärden har gått med på en nedsättning av hyran på ${kronor(a.utfallBelopp ?? 0)}. Kontrollera att nedsättningen syns på din hyresavi.
 
 Blev nedsättningen lägre än priset du betalade betalar vi tillbaka mellanskillnaden. Då får du ett separat mejl.
+
+${HYRAN}
 
 ${avslut(lank)}`,
   };
@@ -165,7 +167,7 @@ const ORSAK_TEXT: Record<Orsak, (belopp: string) => string> = {
   nej: (b) => `Hyresvärden har inte gått med på sänkt hyra. Enligt garantin betalar vi tillbaka ${b}.`,
   utgatt: (b) => `Hyresvärden har inte gått med på sänkt hyra inom 60 dagar efter kravet. Enligt garantin betalar vi tillbaka ${b}.`,
   mellanskillnad: (b) => `Nedsättningen blev lägre än priset du betalade, så vi betalar tillbaka mellanskillnaden, ${b}.`,
-  manuell: (b) => `Vi har betalat tillbaka ${b} och avslutat ärendet.`,
+  manuell: (b) => `Vi betalar tillbaka ${b} och avslutar ärendet.`,
   dubbel: (b) => `Du betalade två gånger för samma ärende. Vi betalar tillbaka den andra betalningen, ${b}.`,
 };
 
@@ -201,10 +203,13 @@ type Agare = Pick<
 
 /** Till ägaren: ett krav väntar på granskning. Skickas igen var 7:e dag tills kravet är hanterat. */
 export function mejlGranskareKrav(a: Agare, lank: string): Mejltext {
+  const g = kravGranser(a);
   const spann =
     a.kravMin !== null && a.kravMax !== null
       ? `Spann från kalkylatorn: ${kronorSpann({ min: a.kravMin, max: a.kravMax })}`
-      : `Spann saknas – skriv beloppet själv (högst ${kronor(kravGranser(a).max)}).`;
+      : g.max < g.min
+        ? "Perioden är för kort för ett krav – markera hyresvärdens besked på granskningssidan i stället."
+        : `Spann saknas – skriv beloppet själv (högst ${kronor(g.max)}).`;
   return {
     amne: `Krav att granska: ${a.amne}`,
     text: `Ett krav på hyresnedsättning väntar på din granskning. Ingenting har skickats.

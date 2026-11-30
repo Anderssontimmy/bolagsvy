@@ -58,12 +58,13 @@ describe("mejl till kunden om betalning", () => {
     for (const m of alla) {
       expect(m.text).not.toMatch(/garanterar|vi lovar|du får sänkt hyra/i);
       expect(m.text).not.toMatch(/håll inne hyran|hålla inne hyran/i);
+      expect(m.text).not.toMatch(/§|jordabalken|hyresgästföreningen/i);
     }
   });
   it("betalningslänken har pris utan moms, vad som ingår, garantin och sista dag", () => {
     const m = mejlBetalningslank(a, LANK, BETALA);
     expect(m.amne).toBe("Din anmälan är granskad – pris 900 kr");
-    for (const del of [BETALA, "900 kr", "Ingen moms tillkommer.", "uppskattning", "60 dagar", "mellanskillnaden", "15 december 2026", "Håll aldrig inne hyran"]) {
+    for (const del of [BETALA, "900 kr", "Ingen moms tillkommer.", "uppskattning", "60 dagar", "mellanskillnaden", "15 december 2026", "Håll aldrig inne hyran", "Vi kan inte lova att hyresvärden går med på sänkt hyra"]) {
       expect(m.text).toContain(del);
     }
   });
@@ -75,6 +76,12 @@ describe("mejl till kunden om betalning", () => {
   it("kravet: belopp, period och garantins sista dag", () => {
     const m = mejlKravSkickat(a, LANK);
     for (const del of [kronor(3150), "1 december 2026", "31 december 2026", "4 mars 2027"]) expect(m.text).toContain(del);
+    expect(m.text).toContain("3\xa0150 kr");
+  });
+  it("utfall ja nämner nedsättningen och att hyran ska betalas som vanligt", () => {
+    const m = mejlUtfallJa(a, LANK);
+    expect(m.text).toContain("en nedsättning av hyran på 600 kr");
+    expect(m.text).toContain("Håll aldrig inne hyran");
   });
   it("nej nämner hyresnämnden och återbetalningen", () => {
     expect(mejlUtfallNej(a, LANK).text).toMatch(/hyresnämnden/);
@@ -107,8 +114,13 @@ describe("mejl till ägaren", () => {
     }
   });
   it("utan spann står högsta tillåtna belopp", () => {
-    const m = mejlGranskareKrav({ ...a, kravMin: null, kravMax: null, manadshyra: 9000 }, "x");
-    expect(m.text).toContain(`högst ${kronor(9000)}`);
+    const m = mejlGranskareKrav({ ...a, kravMin: null, kravMax: null, manadshyra: 9000, kravFran: "2026-12-01", kravTill: "2026-12-16" }, "x");
+    expect(m.text).toContain(`högst ${kronor(4500)}`);
+  });
+  it("utan spann och med en period på 0 dagar står att perioden är för kort", () => {
+    const m = mejlGranskareKrav({ ...a, kravMin: null, kravMax: null, kravFran: "2026-12-01", kravTill: "2026-12-01" }, "x");
+    expect(m.text).toContain("Perioden är för kort för ett krav");
+    expect(m.text).not.toContain("högst");
   });
   it("varningen nämner sista dagen och beloppet som betalas tillbaka", () => {
     const m = mejlGranskareVarning(a, "x");
