@@ -1,32 +1,52 @@
 /**
  * Motorn: kör statusmaskinen och utför åtgärderna.
- * Utskick till hyresvärden måste lyckas innan ärendet sparas. Mejl till kunden får misslyckas utan att stoppa ärendet.
+ * Utskick till hyresvärden, mejlet till granskaren och återbetalningar görs innan ärendet sparas (se MASTE_LYCKAS).
+ * Mejl till kunden och ägaren görs efter att ärendet sparats och får misslyckas utan att stoppa ärendet.
+ * Återbetalningar som Stripe avvisar sparas som misslyckade och försöks igen av den dagliga körningen.
  */
 import { randomUUID } from "node:crypto";
 import { RESERV_TOLKNING } from "@/lib/ai/typer";
+import { aterbetala } from "@/lib/betalning/aterbetalning";
+import { mejlGranskareKrav, mejlGranskareVarning } from "@/lib/betalning/mejl";
 import { avsandare } from "@/lib/epost";
-import { skapaKundsvar, skapaPaminnelse, type Mejltext } from "./brev";
+import { skapaKrav, skapaKundsvar, skapaPaminnelse, type Mejltext } from "./brev";
 import { kundMejl, mejlGranskare, mejlSvar } from "./kundmejl";
 import type { Meddelande } from "./lagring";
 import { nastaSteg, type Arende, type Atgard, type Handelse } from "./status";
-import { granskaToken, idagSverige, sha256, sidaToken, type AktivaTjanster } from "./tjanst";
+import { betalaToken, granskaToken, idagSverige, sha256, sidaToken, type AktivaTjanster } from "./tjanst";
 
 export const svarAdress = (t: AktivaTjanster, a: Arende) => `arende-${a.kortId}@${t.svarDoman}`;
 export const sidaLank = (t: AktivaTjanster, a: Arende, bas: string) => `${bas}/arende#${sidaToken(a.kortId, t.lankHemlighet)}`;
 export const granskaLank = (t: AktivaTjanster, a: Arende, bas: string) =>
   `${bas}/granska#${granskaToken(a.kortId, t.lankHemlighet)}`;
+export const betalaLank = (t: AktivaTjanster, a: Arende, bas: string) =>
+  `${bas}/betala#${betalaToken(a.kortId, t.lankHemlighet)}`;
 
-/** Måste lyckas innan ärendet sparas. Allt annat (mejl till kunden) får misslyckas utan att stoppa ärendet. */
-const MASTE_LYCKAS: readonly Atgard["typ"][] = ["skickaAnmalan", "skickaPaminnelse", "skickaKundsvar", "mejlaGranskare"];
+/**
+ * Måste lyckas innan ärendet sparas. Allt annat får misslyckas utan att stoppa ärendet.
+ * "aterbetala" ligger här så att en återbetalning aldrig kan utebli: raden sparas och skickas till Stripe innan
+ * beskedet sparas. Misslyckas Stripe blir raden "misslyckad" (inget fel kastas, nattjobbet försöker igen).
+ * Misslyckas databasen kastas felet och ingenting sparas – nästa försök gör om allt, och det unika indexet på
+ * återbetalningar gör att samma återbetalning aldrig görs två gånger.
+ */
+const MASTE_LYCKAS: readonly Atgard["typ"][] = [
+  "skickaAnmalan",
+  "skickaPaminnelse",
+  "skickaKundsvar",
+  "skickaKrav",
+  "mejlaGranskare",
+  "aterbetala",
+];
 
 export async function hantera(t: AktivaTjanster, a: Arende, h: Handelse, bas: string): Promise<Arende | null> {
   const steg = nastaSteg(a, h);
   if (!steg) return null;
   const maste = steg.atgarder.filter((x) => MASTE_LYCKAS.includes(x.typ));
-  const tillKund = steg.atgarder.filter((x) => !MASTE_LYCKAS.includes(x.typ));
+  const efter = steg.atgarder.filter((x) => !MASTE_LYCKAS.includes(x.typ));
 
   for (const atgard of maste) {
     if (atgard.typ === "mejlaGranskare") await mejlaGranskaren(t, steg.arende, bas);
+    else if (atgard.typ === "aterbetala") await aterbetala(t, steg.arende, { orsak: atgard.orsak, belopp: atgard.belopp }, bas);
     else await skickaTillHyresvard(t, steg.arende, atgard);
   }
   const andring = Object.fromEntries(
@@ -34,14 +54,25 @@ export async function hantera(t: AktivaTjanster, a: Arende, h: Handelse, bas: st
   ) as Partial<Arende>;
   if (Object.keys(andring).length > 0) await t.lagring.uppdatera(a.id, andring);
 
-  for (const atgard of tillKund) {
+  for (const atgard of efter) {
     try {
-      await mejlaKund(t, steg.arende, atgard, bas);
+      await utforEfter(t, steg.arende, atgard, bas);
     } catch (fel) {
-      console.error(`Mejl till kunden misslyckades (ärende ${a.id}):`, fel instanceof Error ? fel.message : "okänt fel");
+      console.error(`Åtgärden ${atgard.typ} misslyckades (ärende ${a.id}):`, fel instanceof Error ? fel.message : "okänt fel");
     }
   }
   return steg.arende;
+}
+
+async function utforEfter(t: AktivaTjanster, a: Arende, atgard: Atgard, bas: string): Promise<void> {
+  switch (atgard.typ) {
+    case "mejlaKund":
+    case "mejlaKundOmSvar":
+      return mejlaKund(t, a, atgard, bas);
+    case "mejlaGranskareKrav":
+    case "mejlaGranskareVarning":
+      return mejlaGranskarenOmBetalning(t, a, atgard.typ, bas);
+  }
 }
 
 async function skickaTillHyresvard(t: AktivaTjanster, a: Arende, atgard: Atgard) {
@@ -64,6 +95,10 @@ async function skickaTillHyresvard(t: AktivaTjanster, a: Arende, atgard: Atgard)
     typ = "kundsvar";
     // Samma text inom 24 timmar (till exempel ett dubbelklick) skickas bara en gång.
     nyckel = `kundsvar-${a.id}-${sha256(atgard.text).slice(0, 16)}`;
+  } else if (atgard.typ === "skickaKrav") {
+    mejl = skapaKrav(a);
+    typ = "krav";
+    nyckel = `krav-${a.id}`;
   } else {
     return;
   }
@@ -120,6 +155,26 @@ async function mejlaGranskaren(t: AktivaTjanster, a: Arende, bas: string) {
   });
 }
 
+/** Till ägaren: ett krav att granska, eller varningen innan garantin går ut. */
+async function mejlaGranskarenOmBetalning(
+  t: AktivaTjanster,
+  a: Arende,
+  typ: "mejlaGranskareKrav" | "mejlaGranskareVarning",
+  bas: string,
+) {
+  if (!t.granskareEpost || !t.epost) return;
+  const lank = granskaLank(t, a, bas);
+  const mejl = typ === "mejlaGranskareKrav" ? mejlGranskareKrav(a, lank) : mejlGranskareVarning(a, lank);
+  await t.epost.skicka({
+    fran: t.fran,
+    till: [t.granskareEpost],
+    svarTill: [a.kundEpost],
+    amne: mejl.amne,
+    text: mejl.text,
+    idempotensnyckel: `${typ}-${a.id}-${idagSverige()}`,
+  });
+}
+
 async function mejlaKund(t: AktivaTjanster, a: Arende, atgard: Atgard, bas: string) {
   if (!t.epost) return; // testläge: inga mejl
   const lank = sidaLank(t, a, bas);
@@ -140,7 +195,7 @@ async function mejlaKund(t: AktivaTjanster, a: Arende, atgard: Atgard, bas: stri
     );
     nyckel = `kund-svar-${m.id}`;
   } else if (atgard.typ === "mejlaKund") {
-    mejl = kundMejl(atgard.mejl, a, lank, idagSverige());
+    mejl = kundMejl(atgard.mejl, a, lank, idagSverige(), { betalaLank: betalaLank(t, a, bas), saljare: t.betalning?.saljare ?? null });
     nyckel = `kund-${atgard.mejl}-${a.id}-${a.kundfragor}`;
   } else {
     return;

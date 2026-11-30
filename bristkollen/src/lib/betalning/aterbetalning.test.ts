@@ -1,0 +1,97 @@
+import { describe, expect, it } from "vitest";
+import type { Mejl } from "@/lib/epost";
+import type { Betalningsrad } from "@/lib/arende/lagring";
+import { exempelArende, falskEpost, testBetalning, testTjanster } from "@/lib/arende/testdata";
+import { aterbetala, kvarAttAterbetala, skickaAterbetalning } from "./aterbetalning";
+import type { StripeAnrop } from "./stripe";
+
+const BAS = "https://halvhyra.se";
+const a = exempelArende({ status: "skickad", pris: 900, betald: "2026-12-02T10:00:00.000Z" });
+const rad = (over: Partial<Betalningsrad>): Betalningsrad => ({
+  id: "x", arendeId: a.id, kortId: a.kortId, typ: "betalning", belopp: 900, orsak: null, stripeId: "cs_1",
+  // Tidigare än "nu", så att nya återbetalningsrader sorteras efter betalningen.
+  stripeBetalning: "pi_1", status: "klar", skapad: "2026-11-01T10:00:00.000Z", uppdaterad: "2026-11-01T10:00:00.000Z", ...over,
+});
+
+describe("kvarAttAterbetala", () => {
+  it("är betalt minus det som redan betalats tillbaka, utan dubbelbetalningar", () => {
+    expect(kvarAttAterbetala([rad({})])).toBe(900);
+    expect(kvarAttAterbetala([rad({}), rad({ id: "r", typ: "aterbetalning", belopp: 300, orsak: "mellanskillnad", stripeId: null })])).toBe(600);
+    expect(kvarAttAterbetala([rad({}), rad({ id: "d", orsak: "dubbel", stripeId: "cs_2" }), rad({ id: "rd", typ: "aterbetalning", orsak: "dubbel", stripeId: null })])).toBe(900);
+    expect(kvarAttAterbetala([rad({}), rad({ id: "r", typ: "aterbetalning", belopp: 900, orsak: "nej", stripeId: null, status: "misslyckad" })])).toBe(0);
+  });
+});
+
+async function med(rader: Betalningsrad[], felPa?: (x: StripeAnrop) => boolean, redanGjorda?: Map<string, string>) {
+  const logg: StripeAnrop[] = [];
+  const skickat: Mejl[] = [];
+  const t = testTjanster({ epost: falskEpost(skickat), betalning: testBetalning(logg, felPa, redanGjorda), granskareEpost: "agare@exempel.se" });
+  await t.lagring.skapa(a);
+  for (const r of rader) await t.lagring.laggTillBetalning(r);
+  return { t, logg, skickat };
+}
+
+describe("aterbetala", () => {
+  it("betalar tillbaka resten, loggar raden och mejlar kunden", async () => {
+    const { t, logg, skickat } = await med([rad({})]);
+    const r = await aterbetala(t, a, { orsak: "nej", belopp: "resten" }, BAS);
+    expect(r).toMatchObject({ typ: "aterbetalning", belopp: 900, orsak: "nej", status: "klar", stripeBetalning: "pi_1" });
+    expect(logg).toEqual([{ typ: "aterbetalning", in_: { betalning: "pi_1", belopp: 900, nyckel: `aterbetalning-${r!.id}` } }]);
+    expect((await t.lagring.betalningar(a.id)).map((b) => [b.typ, b.status])).toEqual([["betalning", "klar"], ["aterbetalning", "klar"]]);
+    expect(skickat).toHaveLength(1);
+    expect(skickat[0]).toMatchObject({ till: [a.kundEpost], amne: "Vi betalar tillbaka 900 kr" });
+  });
+  it("betalar aldrig tillbaka mer än det som finns kvar", async () => {
+    const { t, logg } = await med([rad({}), rad({ id: "r1", typ: "aterbetalning", belopp: 300, orsak: "mellanskillnad", stripeId: "re_1" })]);
+    expect((await aterbetala(t, a, { orsak: "manuell", belopp: 5000 }, BAS))?.belopp).toBe(600);
+    expect(await aterbetala(t, a, { orsak: "utgatt", belopp: "resten" }, BAS)).toBeNull();
+    expect(logg).toHaveLength(1);
+  });
+  it("gör ingenting utan betalning eller när betalning är av", async () => {
+    const { t, logg } = await med([]);
+    expect(await aterbetala(t, a, { orsak: "nej", belopp: "resten" }, BAS)).toBeNull();
+    expect(await aterbetala({ ...t, betalning: null }, a, { orsak: "nej", belopp: "resten" }, BAS)).toBeNull();
+    expect(logg).toEqual([]);
+  });
+  it("misslyckas Stripe: raden blir misslyckad och ägaren får ett mejl", async () => {
+    const { t, skickat } = await med([rad({})], (x) => x.typ === "aterbetalning");
+    const r = await aterbetala(t, a, { orsak: "nej", belopp: "resten" }, BAS);
+    expect(r?.status).toBe("misslyckad");
+    expect((await t.lagring.misslyckadeAterbetalningar()).map((b) => b.id)).toEqual([r!.id]);
+    expect(skickat.map((m) => m.till[0])).toEqual(["agare@exempel.se"]);
+    expect(skickat[0].text).toContain(`${BAS}/granska#`);
+  });
+  it("ett nytt försök använder radens nyckel och en ny försöksnyckel", async () => {
+    const { t, logg } = await med([rad({}), rad({ id: "r9", typ: "aterbetalning", belopp: 900, orsak: "nej", stripeId: null, status: "misslyckad" })]);
+    const [misslyckad] = await t.lagring.misslyckadeAterbetalningar();
+    expect((await skickaAterbetalning(t, a, misslyckad, BAS, true)).status).toBe("klar");
+    expect(logg[0]).toMatchObject({ in_: { nyckel: "aterbetalning-r9", forsok: misslyckad.uppdaterad } });
+    expect(await t.lagring.misslyckadeAterbetalningar()).toEqual([]);
+  });
+  it("ett nytt försök som hittar återbetalningen hos Stripe skapar ingen ny", async () => {
+    const { t, logg } = await med(
+      [rad({}), rad({ id: "r9", typ: "aterbetalning", belopp: 900, orsak: "nej", stripeId: null, status: "misslyckad" })],
+      undefined,
+      new Map([["aterbetalning-r9", "re_gammal"]]),
+    );
+    const [misslyckad] = await t.lagring.misslyckadeAterbetalningar();
+    expect(await skickaAterbetalning(t, a, misslyckad, BAS, true)).toMatchObject({ status: "klar", stripeId: "re_gammal" });
+    expect(logg).toEqual([]);
+  });
+  it("en dubblett vars rad inte är klar skickas nu, utan att en ny rad skapas", async () => {
+    const { t, logg } = await med([
+      rad({}),
+      rad({ id: "r7", typ: "aterbetalning", belopp: 300, orsak: "mellanskillnad", stripeId: null, status: "vantar" }),
+    ]);
+    const r = await aterbetala(t, a, { orsak: "mellanskillnad", belopp: 300 }, BAS);
+    expect(r).toMatchObject({ id: "r7", status: "klar" });
+    expect(logg).toMatchObject([{ typ: "aterbetalning", in_: { nyckel: "aterbetalning-r7", belopp: 300 } }]);
+    expect((await t.lagring.betalningar(a.id)).filter((b) => b.typ === "aterbetalning")).toHaveLength(1);
+  });
+  it("dubbelbetalning: betalar tillbaka just den betalningen", async () => {
+    const { t, logg } = await med([rad({})]);
+    const r = await aterbetala(t, a, { orsak: "dubbel", belopp: 900, betalningsId: "pi_2" }, BAS);
+    expect(r).toMatchObject({ orsak: "dubbel", belopp: 900, stripeBetalning: "pi_2" });
+    expect(logg[0]).toMatchObject({ in_: { betalning: "pi_2", belopp: 900 } });
+  });
+});
