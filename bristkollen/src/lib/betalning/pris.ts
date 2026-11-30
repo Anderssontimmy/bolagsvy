@@ -6,14 +6,18 @@ import { KYLA_GRANS, PROCENTSATSER, type ProcentRad, type Spann } from "@/data/p
 import type { Arende } from "@/lib/arende/status";
 import { raknaUt, valjRad } from "@/lib/kalkylator";
 
+/** Samma gränser som check-villkoret på pris i supabase/2026-11-30-betalning.sql. */
 export const PRIS_MIN = 195;
 export const PRIS_MAX = 5000;
 
 type PrisIndata = Pick<Arende, "brist" | "temperatur" | "manadshyra">;
 
-/** Procent av månadshyran för bristen, eller null när vi inte kan räkna (yta, varm kyla). */
+/**
+ * Procent av månadshyran för bristen, eller null när vi inte kan räkna (yta, kyla utan temperatur eller varm kyla).
+ * Samma fall som ger inget belopp i kalkylatorn, så att förslaget och kravets spann inte säger emot varandra.
+ */
 function manadsProcent(a: Pick<Arende, "brist" | "temperatur">): Spann | null {
-  if (a.brist === "kyla" && a.temperatur !== null && a.temperatur >= KYLA_GRANS.varmGrans) return null;
+  if (a.brist === "kyla" && (a.temperatur === null || a.temperatur >= KYLA_GRANS.varmGrans)) return null;
   const rad: ProcentRad = PROCENTSATSER[valjRad(a.brist, a.temperatur)];
   if (rad.berakning === "yta" || !rad.procent) return null;
   return rad.procent;
@@ -22,6 +26,7 @@ function manadsProcent(a: Pick<Arende, "brist" | "temperatur">): Spann | null {
 /**
  * Sajtens förslag: 50 % av mitten av en månads uppskattade nedsättning, avrundat nedåt till tiotal kronor,
  * lägst 195 kr och högst 5 000 kr. manad = uppskattad nedsättning per månad (visas för ägaren).
+ * Utan spann (yta, kyla utan temperatur, varm kyla eller saknad hyra) blir förslaget 195 kr och manad null.
  */
 export function prisforslag(a: PrisIndata): { pris: number; manad: Spann | null } {
   const procent = manadsProcent(a);
@@ -61,6 +66,8 @@ const dagarMellan = (fran: string, till: string) =>
  */
 export function kravGranser(a: Pick<Arende, "kravMin" | "kravMax" | "manadshyra" | "kravFran" | "kravTill">): Spann {
   if (a.kravMin !== null && a.kravMax !== null) return { min: Math.max(1, a.kravMin), max: a.kravMax };
-  const dagar = a.kravFran && a.kravTill ? Math.max(0, dagarMellan(a.kravFran, a.kravTill)) : 0;
+  // Ogiltigt datum ger NaN: räkna som 0 dagar så att inget krav kan skickas.
+  const rad = a.kravFran && a.kravTill ? dagarMellan(a.kravFran, a.kravTill) : 0;
+  const dagar = Number.isFinite(rad) ? Math.max(0, rad) : 0;
   return { min: 1, max: a.manadshyra ? Math.round((a.manadshyra * dagar) / 30) : 0 };
 }

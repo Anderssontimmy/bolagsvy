@@ -83,7 +83,7 @@ export type Arende = {
   kravBegart: string | null;
   kravFran: string | null;
   kravTill: string | null;
-  /** Spannet från kalkylatorn. Null när spann saknas (yta eller kyla på 20 °C eller mer). */
+  /** Spannet från kalkylatorn. Null när spann saknas (yta, kyla utan temperatur eller kyla på 20 °C eller mer). */
   kravMin: number | null;
   kravMax: number | null;
   kravBelopp: number | null;

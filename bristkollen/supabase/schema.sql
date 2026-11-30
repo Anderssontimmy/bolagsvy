@@ -138,6 +138,7 @@ insert into storage.buckets (id, name, public) values ('halvhyra-bilagor', 'halv
 -- Se docs/superpowers/specs/2026-11-30-betalning-design.md
 
 alter table public.halvhyra_arende
+  -- Samma gränser som PRIS_MIN/PRIS_MAX i src/lib/betalning/pris.ts.
   add column if not exists pris integer check (pris between 195 and 5000),
   add column if not exists pris_satt date,
   add column if not exists betala_senast date,

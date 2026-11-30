@@ -1,8 +1,12 @@
 -- Halvhyra.se: betalning med garanti (2026-11-30).
 -- Kör i Supabase → SQL Editor, eller via Management API. Skriptet går att köra flera gånger.
 -- Rör bara halvhyra_-objekt. Databasen delas med MarkPortfolio.
+-- Håll identisk med slutet av supabase/schema.sql.
+
+begin;
 
 alter table public.halvhyra_arende
+  -- Samma gränser som PRIS_MIN/PRIS_MAX i src/lib/betalning/pris.ts.
   add column if not exists pris integer check (pris between 195 and 5000),
   add column if not exists pris_satt date,
   add column if not exists betala_senast date,
@@ -55,3 +59,5 @@ comment on table public.halvhyra_betalning is
 create index if not exists halvhyra_betalning_arende on public.halvhyra_betalning (arende_id);
 create index if not exists halvhyra_betalning_misslyckad on public.halvhyra_betalning (status) where status = 'misslyckad';
 alter table public.halvhyra_betalning enable row level security;
+
+commit;

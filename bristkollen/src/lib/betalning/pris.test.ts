@@ -20,6 +20,9 @@ describe("prisforslag", () => {
     expect(prisforslag({ brist: "kyla", temperatur: 20, manadshyra: 8000 })).toEqual({ pris: 195, manad: null });
     expect(prisforslag({ brist: "buller", temperatur: null, manadshyra: null })).toEqual({ pris: 195, manad: null });
   });
+  it("föreslår 195 kr utan spann vid kyla utan temperatur, som kalkylatorn", () => {
+    expect(prisforslag({ brist: "kyla", temperatur: null, manadshyra: 8000 })).toEqual({ pris: 195, manad: null });
+  });
 });
 
 describe("kravSpann", () => {
@@ -31,6 +34,7 @@ describe("kravSpann", () => {
   it("saknas vid vattenskada, varm kyla och saknad hyra", () => {
     expect(kravSpann({ ...a, brist: "vattenskada" }, "2026-12-01", "2026-12-31")).toBeNull();
     expect(kravSpann({ ...a, brist: "kyla", temperatur: 21 }, "2026-12-01", "2026-12-31")).toBeNull();
+    expect(kravSpann({ ...a, brist: "kyla", temperatur: null }, "2026-12-01", "2026-12-31")).toBeNull();
     expect(kravSpann({ ...a, manadshyra: null }, "2026-12-01", "2026-12-31")).toBeNull();
   });
 });
@@ -44,6 +48,12 @@ describe("kravGranser", () => {
     expect(kravGranser({ kravMin: null, kravMax: null, manadshyra: 9000, kravFran: "2026-12-01", kravTill: "2026-12-31" })).toEqual({ min: 1, max: 9000 });
   });
   it("ger max 0 när perioden är 0 dagar, så att inget krav kan skickas", () => {
-    expect(kravGranser({ kravMin: null, kravMax: null, manadshyra: 9000, kravFran: "2026-12-01", kravTill: "2026-12-01" }).max).toBe(0);
+    expect(kravGranser({ kravMin: null, kravMax: null, manadshyra: 9000, kravFran: "2026-12-01", kravTill: "2026-12-01" })).toEqual({ min: 1, max: 0 });
+  });
+  it("ger max 0 när hyran saknas och spann saknas", () => {
+    expect(kravGranser({ kravMin: null, kravMax: null, manadshyra: null, kravFran: "2026-12-01", kravTill: "2026-12-31" })).toEqual({ min: 1, max: 0 });
+  });
+  it("ger max 0 vid ogiltigt datum, så att inget krav kan skickas", () => {
+    expect(kravGranser({ kravMin: null, kravMax: null, manadshyra: 9000, kravFran: "inget-datum", kravTill: "2026-12-31" })).toEqual({ min: 1, max: 0 });
   });
 });
