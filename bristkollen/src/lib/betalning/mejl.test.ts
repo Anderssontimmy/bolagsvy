@@ -6,6 +6,7 @@ import {
   mejlAterbetalning,
   mejlAterbetalningMisslyckades,
   mejlAtgardadBetald,
+  mejlAtgardadSammaDag,
   mejlBetalningPaminnelse,
   mejlBetalningslank,
   mejlGranskareKrav,
@@ -42,6 +43,7 @@ describe("mejl till kunden om betalning", () => {
     mejlBetalningPaminnelse(a, LANK, BETALA),
     mejlObetaldStangd(a, LANK),
     mejlAtgardadBetald(a, LANK),
+    mejlAtgardadSammaDag(a, LANK),
     mejlKravSkickat(a, LANK),
     mejlUtfallJa(a, LANK),
     mejlUtfallNej(a, LANK),
@@ -72,6 +74,12 @@ describe("mejl till kunden om betalning", () => {
     const m = mejlBetalningPaminnelse(a, LANK, BETALA);
     expect(m.text).toContain(BETALA);
     expect(m.amne).toContain("15 december 2026");
+  });
+  it("åtgärdat samma dag förklarar att ingen period finns och lovar inget", () => {
+    const m = mejlAtgardadSammaDag(a, LANK);
+    expect(m.text).toContain("samma dag som vi skickade anmälan");
+    expect(m.text).toContain("31 december 2026");
+    expect(m.text).toContain("Vi går igenom ärendet och hör av oss.");
   });
   it("kravet: belopp, period och garantins sista dag", () => {
     const m = mejlKravSkickat(a, LANK);

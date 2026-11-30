@@ -8,6 +8,7 @@ import type { Mejltext } from "./brev";
 import {
   kvittoText,
   mejlAtgardadBetald,
+  mejlAtgardadSammaDag,
   mejlBetalningPaminnelse,
   mejlBetalningslank,
   mejlKravSkickat,
@@ -245,6 +246,8 @@ export function kundMejl(typ: KundMejl, a: K, lank: string, idag: string, extra:
       return mejlObetaldStangd(a, lank);
     case "atgardadBetald":
       return mejlAtgardadBetald(a, lank);
+    case "atgardadSammaDag":
+      return mejlAtgardadSammaDag(a, lank);
     case "kravSkickat":
       return mejlKravSkickat(a, lank);
     case "utfallJa":

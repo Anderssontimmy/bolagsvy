@@ -120,6 +120,7 @@ export type KundMejl =
   | "betalningPaminnelse"
   | "obetaldStangd"
   | "atgardadBetald"
+  | "atgardadSammaDag"
   | "kravSkickat"
   | "utfallJa"
   | "utfallNej";
@@ -213,6 +214,8 @@ export function nastaSteg(a: Arende, h: Handelse): Steg | null {
     case "prisSatt":
       if (a.status !== "vantar_granskning") return null;
       if (!Number.isInteger(h.pris) || h.pris < PRIS_MIN || h.pris > PRIS_MAX) return null;
+      // Utan månadshyra går det inte att ta fram ett giltigt krav senare. Ägaren avvisar sådana ärenden i stället.
+      if (a.manadshyra === null) return null;
       return {
         arende: {
           ...a,
@@ -241,15 +244,13 @@ export function nastaSteg(a: Arende, h: Handelse): Steg | null {
       const atgardat: Arende = { ...a, status: "atgardad", atgardad: h.datum, nastaPaminnelse: null };
       if (!arBetald(a)) return { arende: atgardat, atgarder: [{ typ: "mejlaKund", mejl: "avslutat" }] };
       if (a.utfall !== null) return { arende: atgardat, atgarder: [] };
-      // Åtgärdat samma dag som anmälan skickades: ingen nedsättning är möjlig, så hela priset betalas tillbaka.
-      if (a.kravStatus === null && dagarMellan(a.skickadDatum as string, h.datum) < 1) {
-        return {
-          arende: { ...atgardat, status: "avbruten" },
-          atgarder: [{ typ: "aterbetala", orsak: "mellanskillnad", belopp: "resten" }],
-        };
-      }
       const krav = kanBegaraKrav(atgardat) ? begarKrav(atgardat, h.idag) : { arende: atgardat, atgarder: [] };
-      return { arende: krav.arende, atgarder: [{ typ: "mejlaKund", mejl: "atgardadBetald" }, ...krav.atgarder] };
+      // Åtgärdat samma dag som anmälan skickades: perioden är 0 dagar och ägaren avgör ärendet (aldrig automatiskt).
+      const sammaDag = dagarMellan(a.skickadDatum as string, h.datum) < 1;
+      return {
+        arende: krav.arende,
+        atgarder: [{ typ: "mejlaKund", mejl: sammaDag ? "atgardadSammaDag" : "atgardadBetald" }, ...krav.atgarder],
+      };
     }
     case "kravBegart":
       if (!kanBegaraKravIdag(a, h.idag)) return null;

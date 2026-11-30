@@ -116,6 +116,21 @@ ${avslut(lank)}`,
   };
 }
 
+export function mejlAtgardadSammaDag(a: Kund, lank: string): Mejltext {
+  return {
+    amne: "Bristen är åtgärdad – vi går igenom ditt ärende",
+    text: `${hej(a)}
+
+Du har markerat att bristen åtgärdades${a.atgardad ? ` den ${datumText(a.atgardad)}` : ""}, samma dag som vi skickade anmälan till ${a.hyresvardNamn}. Då finns ingen period att kräva nedsättning för.
+
+Vi går igenom ärendet och hör av oss.
+
+${HYRAN}
+
+${avslut(lank)}`,
+  };
+}
+
 export function mejlKravSkickat(a: Kund, lank: string): Mejltext {
   return {
     amne: `Vi har skickat ett krav på hyresnedsättning till ${a.hyresvardNamn}`,
