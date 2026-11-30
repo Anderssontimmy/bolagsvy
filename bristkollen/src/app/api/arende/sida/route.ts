@@ -29,7 +29,7 @@ export async function POST(request: Request) {
       const idag = idagSverige();
       const v = valideraAtgardad(body, a.skickadDatum ?? idag, idag);
       if (!v.ok) return fel(v.fel, 400);
-      const efter = await hantera(t, a, { typ: "kundenAtgardad", datum: v.datum, manadshyra: v.manadshyra }, bas);
+      const efter = await hantera(t, a, { typ: "kundenAtgardad", datum: v.datum, idag }, bas);
       if (!efter) return fel("Ärendet är redan avslutat.", 409);
     } else if (handling !== "visa") {
       return olasligt();

@@ -5,6 +5,17 @@ import { RESERV_TOLKNING, type Tolkning } from "@/lib/ai/typer";
 import { datumText, kronorSpann, procentSpann, tidText } from "@/lib/format";
 import { raknaUt } from "@/lib/kalkylator";
 import type { Mejltext } from "./brev";
+import {
+  kvittoText,
+  mejlAtgardadBetald,
+  mejlBetalningPaminnelse,
+  mejlBetalningslank,
+  mejlKravSkickat,
+  mejlObetaldStangd,
+  mejlUtfallJa,
+  mejlUtfallNej,
+  type Saljare,
+} from "@/lib/betalning/mejl";
 import { ARTIKEL, HYRAN, avslut, hej } from "./mejldelar";
 import type { Arende, KundMejl } from "./status";
 
@@ -20,6 +31,15 @@ type K = Pick<
   | "temperatur"
   | "manadshyra"
   | "avvisadOrsak"
+  | "kortId"
+  | "pris"
+  | "betalaSenast"
+  | "betald"
+  | "kravBelopp"
+  | "kravFran"
+  | "kravTill"
+  | "garantiSlut"
+  | "utfallBelopp"
 >;
 
 function mejlGranskas(a: K, lank: string): Mejltext {
@@ -85,7 +105,8 @@ ${a.brevtext}`,
   };
 }
 
-export function mejlSkickad(a: K, lank: string): Mejltext {
+export function mejlSkickad(a: K, lank: string, saljare: Saljare | null = null): Mejltext {
+  const kvitto = a.betald && a.pris !== null ? `\n${kvittoText(a, saljare)}\n` : "";
   return {
     amne: `Din anmälan är skickad till ${a.hyresvardNamn}`,
     text: `${hej(a)}
@@ -93,7 +114,7 @@ export function mejlSkickad(a: K, lank: string): Mejltext {
 Vi skickade din anmälan till ${a.hyresvardNamn} (${a.hyresvardEpost})${a.skickad ? ` ${tidText(a.skickad)}` : ""}. Du har fått en kopia. Spara den – den visar vilken dag hyresvärden fick veta om bristen.
 
 När hyresvärden svarar får du ett mejl från oss. Svarar hyresvärden inte inom 7 dagar skickar vi en påminnelse.
-
+${kvitto}
 ${HYRAN}
 
 ${avslut(lank)}`,
@@ -195,14 +216,17 @@ ${avslut(lank)}`,
   };
 }
 
-export function kundMejl(typ: KundMejl, a: K, lank: string, idag: string): Mejltext {
+/** Länkar och uppgifter som bara behövs i mejlen om betalning. */
+export type MejlExtra = { betalaLank: string; saljare: Saljare | null };
+
+export function kundMejl(typ: KundMejl, a: K, lank: string, idag: string, extra: MejlExtra = { betalaLank: "", saljare: null }): Mejltext {
   switch (typ) {
     case "granskas":
       return mejlGranskas(a, lank);
     case "avvisad":
       return mejlAvvisad(a, lank);
     case "skickad":
-      return mejlSkickad(a, lank);
+      return mejlSkickad(a, lank, extra.saljare);
     case "paminnelse1":
       return mejlPaminnelse(a, 1, lank);
     case "paminnelse2":
@@ -213,6 +237,20 @@ export function kundMejl(typ: KundMejl, a: K, lank: string, idag: string): Mejlt
       return mejlArAtgardad(a, lank);
     case "avslutat":
       return mejlAvslutat(a, lank, idag);
+    case "betalningslank":
+      return mejlBetalningslank(a, lank, extra.betalaLank);
+    case "betalningPaminnelse":
+      return mejlBetalningPaminnelse(a, lank, extra.betalaLank);
+    case "obetaldStangd":
+      return mejlObetaldStangd(a, lank);
+    case "atgardadBetald":
+      return mejlAtgardadBetald(a, lank);
+    case "kravSkickat":
+      return mejlKravSkickat(a, lank);
+    case "utfallJa":
+      return mejlUtfallJa(a, lank);
+    case "utfallNej":
+      return mejlUtfallNej(a, lank);
   }
 }
 

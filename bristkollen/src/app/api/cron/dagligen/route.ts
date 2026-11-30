@@ -31,7 +31,7 @@ export async function GET(request: Request) {
   }
   for (const a of await t.lagring.aktiva()) {
     try {
-      await hantera(t, a, { typ: "dagligKontroll", idag }, brand.url);
+      await hantera(t, a, { typ: "dagligKontroll", idag, nu: nu.toISOString() }, brand.url);
       behandlade++;
     } catch (e) {
       fel++;

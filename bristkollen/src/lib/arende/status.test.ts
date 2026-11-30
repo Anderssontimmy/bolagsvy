@@ -12,7 +12,7 @@ function skickat(over: Partial<Arende> = {}): Arende {
     ...over,
   });
 }
-const kontroll = (a: Arende, idag: string) => nastaSteg(a, { typ: "dagligKontroll", idag });
+const kontroll = (a: Arende, idag: string) => nastaSteg(a, { typ: "dagligKontroll", idag, nu: `${idag}T07:00:00.000Z` });
 
 describe("datum", () => {
   it("lägger till dagar över månadsskifte", () => {
@@ -109,13 +109,13 @@ describe("kunden", () => {
     expect(nastaSteg(skickat({ status: "atgardad" }), { typ: "kundenSvarade", text: "Hej" })).toBeNull();
   });
   it("avslutar ärendet när bristen är åtgärdad", () => {
-    const steg = nastaSteg(skickat(), { typ: "kundenAtgardad", datum: "2026-12-10", manadshyra: 9000 });
-    expect(steg?.arende).toMatchObject({ status: "atgardad", atgardad: "2026-12-10", manadshyra: 9000, nastaPaminnelse: null });
+    const steg = nastaSteg(skickat(), { typ: "kundenAtgardad", datum: "2026-12-10", idag: "2026-12-12" });
+    expect(steg?.arende).toMatchObject({ status: "atgardad", atgardad: "2026-12-10", nastaPaminnelse: null, kravStatus: null });
     expect(steg?.atgarder).toEqual([{ typ: "mejlaKund", mejl: "avslutat" }]);
     expect(kontroll(steg!.arende, "2027-01-30")?.atgarder).toEqual([]);
   });
   it("kan inte avsluta innan anmälan är skickad", () => {
-    expect(nastaSteg(exempelArende(), { typ: "kundenAtgardad", datum: "2026-12-10", manadshyra: null })).toBeNull();
+    expect(nastaSteg(exempelArende(), { typ: "kundenAtgardad", datum: "2026-12-10", idag: "2026-12-12" })).toBeNull();
   });
 });
 
@@ -154,8 +154,56 @@ describe("granskning av ägaren", () => {
     const a = vantar();
     expect(nastaSteg(a, { typ: "hyresvardSvarade", meddelandeId: "m" })).toBeNull();
     expect(nastaSteg(a, { typ: "kundenSvarade", text: "Hej" })).toBeNull();
-    expect(nastaSteg(a, { typ: "dagligKontroll", idag: "2026-12-30" })?.atgarder).toEqual([]);
+    expect(nastaSteg(a, { typ: "dagligKontroll", idag: "2026-12-30", nu: "2026-12-30T07:00:00.000Z" })?.atgarder).toEqual([]);
     const avvisat = nastaSteg(a, { typ: "avvisad", orsak: "Nej" })!.arende;
     expect(nastaSteg(avvisat, { typ: "hyresvardSvarade", meddelandeId: "m" })).toBeNull();
+  });
+});
+
+describe("betalning", () => {
+  const granskas = () => exempelArende({ status: "vantar_granskning" });
+  const vantarBetalning = () => nastaSteg(granskas(), { typ: "prisSatt", pris: 600, idag: "2026-12-01" })!.arende;
+
+  it("ägaren sätter priset: väntar på betalning i 14 dagar och mejlar länken", () => {
+    const steg = nastaSteg(granskas(), { typ: "prisSatt", pris: 600, idag: "2026-12-01" });
+    expect(steg?.arende).toMatchObject({ status: "vantar_betalning", pris: 600, prisSatt: "2026-12-01", betalaSenast: "2026-12-15", betalPaminnelse: false });
+    expect(steg?.atgarder).toEqual([{ typ: "mejlaKund", mejl: "betalningslank" }]);
+  });
+  it("priset kan bara sättas på ärenden som väntar på granskning", () => {
+    expect(nastaSteg(exempelArende(), { typ: "prisSatt", pris: 600, idag: "2026-12-01" })).toBeNull();
+    expect(nastaSteg(vantarBetalning(), { typ: "prisSatt", pris: 700, idag: "2026-12-01" })).toBeNull();
+  });
+  it("skickar anmälan när betalningen är registrerad", () => {
+    const betald = { ...vantarBetalning(), betald: "2026-12-02T10:00:00.000Z" };
+    const steg = nastaSteg(betald, { typ: "betald", nu: "2026-12-02T10:00:01.000Z", idag: "2026-12-02" });
+    expect(steg?.arende).toMatchObject({ status: "skickad", skickadDatum: "2026-12-02", nastaPaminnelse: "2026-12-09" });
+    expect(steg?.atgarder).toEqual([{ typ: "skickaAnmalan" }, { typ: "mejlaKund", mejl: "skickad" }]);
+  });
+  it("skickar ingenting om betalningen inte är registrerad", () => {
+    expect(nastaSteg(vantarBetalning(), { typ: "betald", nu: "x", idag: "2026-12-02" })).toBeNull();
+  });
+  it("godtar en betalning som kommer efter att ärendet stängts", () => {
+    const stangt = { ...vantarBetalning(), status: "obetald" as const, betald: "2026-12-16T10:00:00.000Z" };
+    expect(nastaSteg(stangt, { typ: "betald", nu: "x", idag: "2026-12-16" })?.arende.status).toBe("skickad");
+  });
+  it("påminner kunden dag 7, en gång", () => {
+    expect(kontroll(vantarBetalning(), "2026-12-07")?.atgarder).toEqual([]);
+    const dag8 = kontroll(vantarBetalning(), "2026-12-08")!;
+    expect(dag8.arende.betalPaminnelse).toBe(true);
+    expect(dag8.atgarder).toEqual([{ typ: "mejlaKund", mejl: "betalningPaminnelse" }]);
+    expect(kontroll(dag8.arende, "2026-12-09")?.atgarder).toEqual([]);
+  });
+  it("stänger ärendet dagen efter sista betalningsdag, utan att skicka något", () => {
+    expect(kontroll({ ...vantarBetalning(), betalPaminnelse: true }, "2026-12-15")?.atgarder).toEqual([]);
+    const stangt = kontroll({ ...vantarBetalning(), betalPaminnelse: true }, "2026-12-16")!;
+    expect(stangt.arende.status).toBe("obetald");
+    expect(stangt.atgarder).toEqual([{ typ: "mejlaKund", mejl: "obetaldStangd" }]);
+    expect(kontroll(stangt.arende, "2026-12-30")?.atgarder).toEqual([]);
+  });
+  it("försöker skicka igen om ärendet är betalt men anmälan inte gick iväg", () => {
+    const betaldEjSkickad = { ...vantarBetalning(), betald: "2026-12-02T10:00:00.000Z" };
+    const steg = kontroll(betaldEjSkickad, "2026-12-03");
+    expect(steg?.arende.status).toBe("skickad");
+    expect(steg?.atgarder).toEqual([{ typ: "skickaAnmalan" }, { typ: "mejlaKund", mejl: "skickad" }]);
   });
 });
