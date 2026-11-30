@@ -5831,6 +5831,10 @@ Spec: `docs/superpowers/specs/2026-11-30-betalning-design.md`. Betalningen slås
 - [ ] **Stripe i integritetspolicyn:** är Stripe biträde eller självständigt personuppgiftsansvarig?
 - [ ] **Sparande i 7 år** av betalningsuppgifter även när ärendet raderas.
 - [ ] **Nej-beskedet** hänvisar till hyresnämnden som nästa steg utan att beskriva vad nämnden kan göra. Räcker det?
+- [ ] **Kravbrevets sidfot** säger "Anmälan skickas via Halvhyra.se …" även i kravet (samma sidfot som anmälan). Ska
+      den formuleras om för kravet?
+- [ ] **Bristen finns kvar:** kravet gäller till dagen kravet togs fram, men skickas när ägaren har granskat (kan vara
+      senare). Brevet förbehåller inte rätten till nedsättning för tiden efter det. Behövs ett sådant förbehåll?
 ```
 
 - [ ] **Step 6: README och .env.example**
