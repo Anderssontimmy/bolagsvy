@@ -11,7 +11,15 @@ type Env = { CRON_SECRET?: string };
 type Ctx = { waitUntil(p: Promise<unknown>): void };
 
 const worker = {
-  fetch: app.fetch,
+  // www.halvhyra.se → halvhyra.se (permanent, som på Vercel).
+  fetch(request: Request, env: Env, ctx: Ctx): Promise<Response> | Response {
+    const url = new URL(request.url);
+    if (url.hostname === "www.halvhyra.se") {
+      url.hostname = "halvhyra.se";
+      return Response.redirect(url.toString(), 308);
+    }
+    return app.fetch(request, env, ctx);
+  },
   async scheduled(_handelse: unknown, env: Env, ctx: Ctx) {
     const fraga = new Request("https://halvhyra.se/api/cron/dagligen", {
       headers: env.CRON_SECRET ? { authorization: `Bearer ${env.CRON_SECRET}` } : {},
