@@ -207,3 +207,109 @@ describe("betalning", () => {
     expect(steg?.atgarder).toEqual([{ typ: "skickaAnmalan" }, { typ: "mejlaKund", mejl: "skickad" }]);
   });
 });
+
+describe("krav, utfall och garanti", () => {
+  // Betalt ärende, anmälan skickad 1 december, hyra 9 000 kr, buller (10–35 %).
+  const betalt = (over: Partial<Arende> = {}) =>
+    skickat({ brist: "buller", temperatur: null, manadshyra: 9000, pris: 900, betald: "2026-12-01T08:00:00.000Z", ...over });
+
+  it("åtgärdat betalt ärende: tar fram kravet och mejlar ägaren", () => {
+    const steg = nastaSteg(betalt(), { typ: "kundenAtgardad", datum: "2026-12-31", idag: "2027-01-02" });
+    expect(steg?.arende).toMatchObject({
+      status: "atgardad",
+      atgardad: "2026-12-31",
+      kravStatus: "vantar_granskning",
+      kravBegart: "2027-01-02",
+      kravFran: "2026-12-01",
+      kravTill: "2026-12-31",
+      kravMin: 900,
+      kravMax: 3150,
+    });
+    expect(steg?.atgarder).toEqual([{ typ: "mejlaKund", mejl: "atgardadBetald" }, { typ: "mejlaGranskareKrav" }]);
+  });
+  it("kunden kan begära krav för tiden hittills, en gång", () => {
+    const steg = nastaSteg(betalt(), { typ: "kravBegart", idag: "2026-12-31" });
+    expect(steg?.arende).toMatchObject({ kravStatus: "vantar_granskning", kravFran: "2026-12-01", kravTill: "2026-12-31" });
+    expect(nastaSteg(steg!.arende, { typ: "kravBegart", idag: "2027-01-05" })).toBeNull();
+  });
+  it("obetalda ärenden får inget krav", () => {
+    expect(nastaSteg(skickat(), { typ: "kravBegart", idag: "2026-12-31" })).toBeNull();
+  });
+  it("tar fram kravet automatiskt 45 dagar efter anmälan", () => {
+    const a = betalt({ status: "besvarad", nastaPaminnelse: null, kundfragor: 2 });
+    expect(kontroll(a, "2027-01-14")?.atgarder).toEqual([]);
+    const dag45 = kontroll(a, "2027-01-15")!;
+    expect(dag45.arende).toMatchObject({ kravStatus: "vantar_granskning", kravTill: "2027-01-15" });
+    expect(dag45.atgarder).toEqual([{ typ: "mejlaGranskareKrav" }]);
+  });
+  it("påminner ägaren var 7:e dag om ett krav som väntar", () => {
+    const a = betalt({ status: "besvarad", nastaPaminnelse: null, kundfragor: 2, kravStatus: "vantar_granskning", kravBegart: "2027-01-02", kravFran: "2026-12-01", kravTill: "2026-12-31", kravMin: 900, kravMax: 3150 });
+    expect(kontroll(a, "2027-01-08")?.atgarder).toEqual([]);
+    expect(kontroll(a, "2027-01-09")?.atgarder).toEqual([{ typ: "mejlaGranskareKrav" }]);
+    expect(kontroll(a, "2027-01-16")?.atgarder).toEqual([{ typ: "mejlaGranskareKrav" }]);
+  });
+  it("ägaren skickar kravet inom gränserna, och garantin börjar", () => {
+    const a = betalt({ status: "atgardad", atgardad: "2026-12-31", kravStatus: "vantar_granskning", kravBegart: "2027-01-02", kravFran: "2026-12-01", kravTill: "2026-12-31", kravMin: 900, kravMax: 3150 });
+    expect(nastaSteg(a, { typ: "kravGodkant", belopp: 3151, idag: "2027-01-03" })).toBeNull();
+    expect(nastaSteg(a, { typ: "kravGodkant", belopp: 899, idag: "2027-01-03" })).toBeNull();
+    const steg = nastaSteg(a, { typ: "kravGodkant", belopp: 3150, idag: "2027-01-03" });
+    expect(steg?.arende).toMatchObject({ kravStatus: "skickat", kravBelopp: 3150, kravSkickad: "2027-01-03", garantiSlut: "2027-03-04", garantiVarnad: false });
+    expect(steg?.atgarder).toEqual([{ typ: "skickaKrav" }, { typ: "mejlaKund", mejl: "kravSkickat" }]);
+  });
+  const kravSkickat = () =>
+    betalt({ status: "atgardad", atgardad: "2026-12-31", kravStatus: "skickat", kravBelopp: 3150, kravSkickad: "2027-01-03", garantiSlut: "2027-03-04" });
+
+  it("varnar ägaren 7 dagar innan garantin går ut, en gång", () => {
+    expect(kontroll(kravSkickat(), "2027-02-24")?.atgarder).toEqual([]);
+    const varnad = kontroll(kravSkickat(), "2027-02-25")!;
+    expect(varnad.arende.garantiVarnad).toBe(true);
+    expect(varnad.atgarder).toEqual([{ typ: "mejlaGranskareVarning" }]);
+    expect(kontroll(varnad.arende, "2027-02-26")?.atgarder).toEqual([]);
+  });
+  it("betalar tillbaka allt när garantin gått ut utan markering", () => {
+    const steg = kontroll({ ...kravSkickat(), garantiVarnad: true }, "2027-03-04")!;
+    expect(steg.arende).toMatchObject({ utfall: "utgatt", utfallDatum: "2027-03-04" });
+    expect(steg.atgarder).toEqual([{ typ: "aterbetala", orsak: "utgatt", belopp: "resten" }]);
+    expect(kontroll(steg.arende, "2027-03-05")?.atgarder).toEqual([]);
+  });
+  it("nej: hela beloppet tillbaka", () => {
+    const steg = nastaSteg(kravSkickat(), { typ: "utfallMarkerat", ja: false, belopp: null, idag: "2027-01-20" });
+    expect(steg?.arende).toMatchObject({ utfall: "nej", utfallDatum: "2027-01-20" });
+    expect(steg?.atgarder).toEqual([{ typ: "mejlaKund", mejl: "utfallNej" }, { typ: "aterbetala", orsak: "nej", belopp: "resten" }]);
+  });
+  it("ja med lägre belopp än priset: mellanskillnaden tillbaka", () => {
+    const steg = nastaSteg(kravSkickat(), { typ: "utfallMarkerat", ja: true, belopp: 600, idag: "2027-01-20" });
+    expect(steg?.arende).toMatchObject({ utfall: "ja", utfallBelopp: 600 });
+    expect(steg?.atgarder).toEqual([{ typ: "mejlaKund", mejl: "utfallJa" }, { typ: "aterbetala", orsak: "mellanskillnad", belopp: 300 }]);
+  });
+  it("ja med minst priset: inget tillbaka", () => {
+    expect(nastaSteg(kravSkickat(), { typ: "utfallMarkerat", ja: true, belopp: 900, idag: "2027-01-20" })?.atgarder).toEqual([
+      { typ: "mejlaKund", mejl: "utfallJa" },
+    ]);
+  });
+  it("utfallet kan markeras innan kravet skickats, och stoppar då kravet och påminnelserna", () => {
+    const vantar = betalt({ status: "besvarad", kravStatus: "vantar_granskning", kravBegart: "2027-01-02", kravFran: "2026-12-01", kravTill: "2026-12-31", kravMin: 900, kravMax: 3150 });
+    const ja = nastaSteg(vantar, { typ: "utfallMarkerat", ja: true, belopp: 2000, idag: "2027-01-05" })!.arende;
+    expect(nastaSteg(ja, { typ: "kravGodkant", belopp: 3150, idag: "2027-01-06" })).toBeNull();
+    expect(kontroll(ja, "2027-01-09")?.atgarder.some((x) => x.typ === "mejlaGranskareKrav")).toBe(false);
+  });
+  it("utfallet kan bara markeras en gång och bara i betalda ärenden", () => {
+    const nej = nastaSteg(kravSkickat(), { typ: "utfallMarkerat", ja: false, belopp: null, idag: "2027-01-20" })!.arende;
+    expect(nastaSteg(nej, { typ: "utfallMarkerat", ja: true, belopp: 900, idag: "2027-01-21" })).toBeNull();
+    expect(nastaSteg(skickat(), { typ: "utfallMarkerat", ja: false, belopp: null, idag: "2027-01-20" })).toBeNull();
+    expect(nastaSteg(kravSkickat(), { typ: "utfallMarkerat", ja: true, belopp: null, idag: "2027-01-20" })).toBeNull();
+  });
+  it("betala tillbaka allt: avbryter ärendet och stoppar allt annat", () => {
+    const steg = nastaSteg(kravSkickat(), { typ: "allaPengarTillbaka" });
+    expect(steg?.arende.status).toBe("avbruten");
+    expect(steg?.atgarder).toEqual([{ typ: "aterbetala", orsak: "manuell", belopp: "resten" }]);
+    expect(nastaSteg(steg!.arende, { typ: "allaPengarTillbaka" })).toBeNull();
+    expect(nastaSteg(steg!.arende, { typ: "kundenSvarade", text: "Hej" })).toBeNull();
+    expect(kontroll(steg!.arende, "2027-03-10")?.atgarder).toEqual([]);
+  });
+  it("kunden kan svara hyresvärden i ett betalt åtgärdat ärende tills utfallet är markerat", () => {
+    expect(nastaSteg(kravSkickat(), { typ: "kundenSvarade", text: "Hej" })?.atgarder).toEqual([{ typ: "skickaKundsvar", text: "Hej" }]);
+    const nej = nastaSteg(kravSkickat(), { typ: "utfallMarkerat", ja: false, belopp: null, idag: "2027-01-20" })!.arende;
+    expect(nastaSteg(nej, { typ: "kundenSvarade", text: "Hej" })).toBeNull();
+  });
+});
