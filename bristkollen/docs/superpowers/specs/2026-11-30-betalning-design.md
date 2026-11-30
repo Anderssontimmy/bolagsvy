@@ -226,9 +226,10 @@ RLS på utan policyer, som de andra tabellerna. Bara `halvhyra_`-objekt rörs. D
 
 ## Lägen
 
-- **Betalning på:** skarpt läge och dessutom `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `SALJARE_NAMN` och
-  `SALJARE_ADRESS`. Saknas någon av dem fungerar tjänsten gratis som i dag: Godkänn skickar anmälan direkt, och inga
-  pristexter visas.
+- **Betalning på:** skarpt läge och dessutom `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `SALJARE_NAMN`,
+  `SALJARE_ADRESS` och `GRANSKARE_EPOST` (ägaren sätter priset och granskar kravet, så utan granskare går det inte).
+  Saknas någon av dem fungerar tjänsten gratis som i dag: Godkänn skickar anmälan direkt, och inga pristexter visas.
+  När betalning är på granskas alla ärenden, även i testläget.
 - **Testläge:** betalning på när `HALVHYRA_TESTBETALNING=ja`. Då används en låtsas-Stripe (minne): /betala visar
   **Simulera betalning**, och återbetalningar registreras utan anrop. Dagens webbläsartester utan betalning ändras inte.
 
@@ -301,7 +302,8 @@ ja/nej, konto och inloggning, delvis ångerrätt (proportionellt belopp), förha
 
 Koden kan byggas och läggas ut innan dess. Sajten är gratis tills allt nedan är klart.
 
-1. Ägaren lämnar säljarens namn och adress (`SALJARE_NAMN`, `SALJARE_ADRESS`).
+1. Ägaren lämnar säljarens namn och adress (`SALJARE_NAMN`, `SALJARE_ADRESS`). På Direktlön valde ägaren namnet
+   "TK innovations" och bara orten (2026-11-11). Samma val får inte antas här utan att ägaren tillfrågas.
 2. Juristen godkänner kravbrevet, det nya uppdraget, ångerrättstexten och villkoren, och svarar på:
    - om krav på hyresnedsättning i kundens namn kräver tillstånd för inkassoverksamhet,
    - om enskild firmas organisationsnummer (personnumret) måste visas på sajten. Ägaren vill inte visa det,
