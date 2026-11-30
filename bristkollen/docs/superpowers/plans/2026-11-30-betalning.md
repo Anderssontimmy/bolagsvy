@@ -6072,6 +6072,8 @@ Kör `supabase/2026-11-30-betalning.sql` mot projektet `lajeyhhywlujhughcyjm` vi
 
 Verifiera med en fråga i samma skript: `select column_name from information_schema.columns where table_name = 'halvhyra_arende' and column_name in ('pris','betald','utfall')` ger tre rader, och `select count(*) from public.halvhyra_betalning` fungerar.
 
+Röktesta också de två PostgREST-filtren mot riktiga databasen (bara läsning, med service role-nyckeln från samma ställe som Cloudflare-hemligheten, utan att skriva ut den): `supabaseLagring(url, nyckel).aktiva()` och `.misslyckadeAterbetalningar(new Date().toISOString())` ska svara utan fel (en 400 här skulle stoppa nattjobbet). Kör dem från ett skript i scratchpad-mappen som importerar `src/lib/arende/lagring.ts` via `npx tsx`.
+
 - [ ] **Step 3: Driftsätt**
 
 Run (i `C:\Users\Ander\bristkollen\bristkollen`, med `NODE_OPTIONS=--use-system-ca`): `npm run cf:deploy`
