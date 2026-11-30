@@ -6,7 +6,7 @@
 import { brand } from "@/config/brand";
 import { BRISTTYPER } from "@/data/procentsatser";
 import { datumText } from "@/lib/format";
-import type { Arende } from "./status";
+import { plusDagar, type Arende } from "./status";
 import type { AnmalanData } from "./validering";
 
 export type Mejltext = { amne: string; text: string };
@@ -110,5 +110,56 @@ Så här ser anmälan ut:
 Ämne: ${brev.amne}
 
 ${brev.text}`,
+  };
+}
+
+type KravArende = Pick<
+  Arende,
+  | "amne"
+  | "brevtext"
+  | "hyresvardNamn"
+  | "kundNamn"
+  | "brist"
+  | "gatuadress"
+  | "lagenhetsnummer"
+  | "skickadDatum"
+  | "atgardad"
+  | "kravBelopp"
+  | "kravFran"
+  | "kravTill"
+  | "kravSkickad"
+>;
+
+/**
+ * Kravet på hyresnedsättning. Fast mall utan AI. Enda lagrummet är 12 kap. 11 § jordabalken.
+ * Inga hot och inget om att hålla inne hyran. Utkast – se docs/JURIST-TODO.md.
+ */
+export function skapaKrav(a: KravArende): Mejltext {
+  const brist = BRISTTYPER.find((b) => b.id === a.brist)?.namn ?? a.brist;
+  const anmald = a.skickadDatum ? datumText(a.skickadDatum) : "";
+  const belopp = new Intl.NumberFormat("sv-SE", { maximumFractionDigits: 0 }).format(a.kravBelopp ?? 0);
+  const svarSenast = a.kravSkickad ? datumText(plusDagar(a.kravSkickad, 14)) : "";
+  return {
+    amne: `Krav på hyresnedsättning: ${brist} – ${a.gatuadress}, lgh ${a.lagenhetsnummer}`,
+    text: `Till ${a.hyresvardNamn}
+
+Den ${anmald} anmälde jag en brist i min lägenhet: ${brist}. ${a.atgardad ? `Bristen åtgärdades den ${datumText(a.atgardad)}.` : "Bristen finns fortfarande kvar."}
+
+En hyresgäst har rätt till skälig nedsättning av hyran när lägenheten är bristfällig (12 kap. 11 § jordabalken).
+
+Jag begär nedsättning av hyran med ${belopp} kr för tiden ${a.kravFran ? datumText(a.kravFran) : ""} till och med ${a.kravTill ? datumText(a.kravTill) : ""}.
+
+Jag ber er svara skriftligt senast ${svarSenast}, till exempel genom att bekräfta att beloppet dras av på nästa hyresavi. Svara på det här mejlet, så når svaret mig.
+
+Vänliga hälsningar
+${a.kundNamn}
+
+--
+${sidfot(a.kundNamn)}
+
+---------- Anmälan som skickades ${anmald} ----------
+Ämne: ${a.amne}
+
+${a.brevtext}`,
   };
 }

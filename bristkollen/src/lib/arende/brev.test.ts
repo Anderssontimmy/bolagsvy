@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { skapaBekraftelse, skapaBrev, skapaKundsvar, skapaPaminnelse } from "./brev";
+import { skapaBekraftelse, skapaBrev, skapaKrav, skapaKundsvar, skapaPaminnelse } from "./brev";
 import { ANMALAN, exempelArende } from "./testdata";
 
 describe("skapaBrev", () => {
@@ -74,4 +74,42 @@ it("skickar kundens svar oförändrat med namn och sidfot", () => {
   expect(s.amne).toBe(`Sv: ${a.amne}`);
   expect(s.text.startsWith("Torsdag mellan 8 och 12 går bra.\n\nVänliga hälsningar\nAnna Andersson")).toBe(true);
   expect(s.text).toContain("på uppdrag av Anna Andersson");
+});
+
+describe("skapaKrav", () => {
+  const a = exempelArende({
+    status: "atgardad",
+    skickadDatum: "2026-12-01",
+    atgardad: "2026-12-31",
+    kravFran: "2026-12-01",
+    kravTill: "2026-12-31",
+    kravBelopp: 3150,
+    kravSkickad: "2027-01-03",
+  });
+  const krav = skapaKrav(a);
+
+  it("har ett ämne med brist, adress och lägenhetsnummer", () => {
+    expect(krav.amne).toBe("Krav på hyresnedsättning: Kallt i lägenheten – Storgatan 12, lgh 1102");
+  });
+  it("säger när bristen anmäldes och åtgärdades, belopp, period och sista svarsdag", () => {
+    expect(krav.text).toContain("Den 1 december 2026 anmälde jag en brist i min lägenhet: Kallt i lägenheten.");
+    expect(krav.text).toContain("Bristen åtgärdades den 31 december 2026.");
+    expect(krav.text).toMatch(/Jag begär nedsättning av hyran med 3\s150 kr för tiden 1 december 2026 till och med 31 december 2026\./);
+    expect(krav.text).toContain("senast 17 januari 2027");
+    expect(krav.text).toContain("Till Exempelbostäder AB");
+    expect(krav.text).toContain("Vänliga hälsningar\nAnna Andersson");
+  });
+  it("säger att bristen finns kvar när den inte är åtgärdad", () => {
+    expect(skapaKrav({ ...a, atgardad: null }).text).toContain("Bristen finns fortfarande kvar.");
+  });
+  it("nämner bara 12 kap. 11 § jordabalken och aldrig att hålla inne hyran", () => {
+    expect(krav.text).toContain("12 kap. 11 § jordabalken");
+    expect(krav.text.match(/§/g)).toHaveLength(1);
+    expect(krav.text).not.toMatch(/inne hyran|innehålla|hyresgästföreningen/i);
+  });
+  it("har sidfoten och den ursprungliga anmälan", () => {
+    expect(krav.text).toContain("på uppdrag av Anna Andersson");
+    expect(krav.text).toContain(`Ämne: ${a.amne}`);
+    expect(krav.text).toContain(a.brevtext);
+  });
 });
