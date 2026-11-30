@@ -220,10 +220,10 @@ type Agare = Pick<
 export function mejlGranskareKrav(a: Agare, lank: string): Mejltext {
   const g = kravGranser(a);
   const spann =
-    a.kravMin !== null && a.kravMax !== null
-      ? `Spann från kalkylatorn: ${kronorSpann({ min: a.kravMin, max: a.kravMax })}`
-      : g.max < g.min
-        ? "Perioden är för kort för ett krav – markera hyresvärdens besked på granskningssidan i stället."
+    g.max < g.min
+      ? "Perioden är för kort för ett krav – markera hyresvärdens besked på granskningssidan i stället."
+      : a.kravMin !== null && a.kravMax !== null
+        ? `Spann från kalkylatorn: ${kronorSpann({ min: a.kravMin, max: a.kravMax })}`
         : `Spann saknas – skriv beloppet själv (högst ${kronor(g.max)}).`;
   return {
     amne: `Krav att granska: ${a.amne}`,

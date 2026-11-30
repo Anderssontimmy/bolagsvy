@@ -83,7 +83,7 @@ describe("mejl till kunden om betalning", () => {
   });
   it("kravet: belopp, period och garantins sista dag", () => {
     const m = mejlKravSkickat(a, LANK);
-    for (const del of [kronor(3150), "1 december 2026", "31 december 2026", "4 mars 2027"]) expect(m.text).toContain(del);
+    for (const del of [kronor(3150), "1 december 2026", "31 december 2026", "4 mars 2027", "före 4 mars 2027"]) expect(m.text).toContain(del);
     expect(m.text).toContain("3\xa0150 kr");
   });
   it("utfall ja nämner nedsättningen och att hyran ska betalas som vanligt", () => {
@@ -129,6 +129,12 @@ describe("mejl till ägaren", () => {
     const m = mejlGranskareKrav({ ...a, kravMin: null, kravMax: null, kravFran: "2026-12-01", kravTill: "2026-12-01" }, "x");
     expect(m.text).toContain("Perioden är för kort för ett krav");
     expect(m.text).not.toContain("högst");
+  });
+  it("med spann 0–0 för en period på 0 dagar står att perioden är för kort, inget spann", () => {
+    const m = mejlGranskareKrav({ ...a, kravMin: 0, kravMax: 0, kravFran: "2026-12-01", kravTill: "2026-12-01" }, "x");
+    expect(m.text).toContain("Perioden är för kort för ett krav");
+    expect(m.text).not.toContain("0–0");
+    expect(m.text).not.toContain("Spann från kalkylatorn");
   });
   it("varningen nämner sista dagen och beloppet som betalas tillbaka", () => {
     const m = mejlGranskareVarning(a, "x");

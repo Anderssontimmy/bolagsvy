@@ -376,6 +376,12 @@ describe("krav, utfall och garanti", () => {
     expect(nastaSteg(steg!.arende, { typ: "kravGodkant", belopp: 1, idag: "2026-12-02" })).toBeNull();
     expect(nastaSteg(steg!.arende, { typ: "allaPengarTillbaka" })?.arende.status).toBe("avbruten");
   });
+  it("finns redan ett krav får kunden vanligt besked och inget nytt krav tas fram", () => {
+    const medKrav = betalt({ kravStatus: "vantar_granskning", kravBegart: "2026-12-10", kravFran: "2026-12-01", kravTill: "2026-12-10", kravMin: 900, kravMax: 3150 });
+    const steg = nastaSteg(medKrav, { typ: "kundenAtgardad", datum: "2026-12-01", idag: "2026-12-11" });
+    expect(steg?.arende).toMatchObject({ status: "atgardad", kravStatus: "vantar_granskning", kravBegart: "2026-12-10", kravTill: "2026-12-10" });
+    expect(steg?.atgarder).toEqual([{ typ: "mejlaKund", mejl: "atgardadBetald" }]);
+  });
   it("åtgärdat dagen efter anmälan: kravet tas fram som vanligt", () => {
     const steg = nastaSteg(betalt(), { typ: "kundenAtgardad", datum: "2026-12-02", idag: "2026-12-02" });
     expect(steg?.arende).toMatchObject({ status: "atgardad", kravStatus: "vantar_granskning", kravTill: "2026-12-02" });

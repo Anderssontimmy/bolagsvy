@@ -246,7 +246,7 @@ export function nastaSteg(a: Arende, h: Handelse): Steg | null {
       if (a.utfall !== null) return { arende: atgardat, atgarder: [] };
       const krav = kanBegaraKrav(atgardat) ? begarKrav(atgardat, h.idag) : { arende: atgardat, atgarder: [] };
       // Åtgärdat samma dag som anmälan skickades: perioden är 0 dagar och ägaren avgör ärendet (aldrig automatiskt).
-      const sammaDag = dagarMellan(a.skickadDatum as string, h.datum) < 1;
+      const sammaDag = a.kravStatus === null && dagarMellan(a.skickadDatum as string, h.datum) < 1;
       return {
         arende: krav.arende,
         atgarder: [{ typ: "mejlaKund", mejl: sammaDag ? "atgardadSammaDag" : "atgardadBetald" }, ...krav.atgarder],
