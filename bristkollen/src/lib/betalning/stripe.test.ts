@@ -62,6 +62,17 @@ describe("stripeKlient", () => {
     expect(fangat[0].headers["Idempotency-Key"]).toBe("aterbetalning-r1");
     expect(Object.fromEntries(fangat[0].body)).toEqual({ payment_intent: "pi_1", amount: "30000", "metadata[nyckel]": "aterbetalning-r1" });
   });
+  it("ger ett nytt försök egen idempotensnyckel men samma metadata", async () => {
+    const { fangat, fetchFn } = falskFetch({ id: "re_5", status: "succeeded" });
+    await stripeKlient("sk_test_x", fetchFn).aterbetala({
+      betalning: "pi_1",
+      belopp: 300,
+      nyckel: "aterbetalning-r1",
+      forsok: "2026-12-02T10:00:00.000Z",
+    });
+    expect(fangat[0].headers["Idempotency-Key"]).toBe("aterbetalning-r1-2026-12-02T10:00:00.000Z");
+    expect(fangat[0].body.get("metadata[nyckel]")).toBe("aterbetalning-r1");
+  });
   it("hittar en tidigare återbetalning med samma nyckel, men inte misslyckade", async () => {
     const { fangat, fetchFn } = falskFetch({
       data: [

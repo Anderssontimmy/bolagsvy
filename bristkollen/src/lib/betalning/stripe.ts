@@ -18,7 +18,16 @@ export type SessionIn = {
   lyckadUrl: string;
   avbrytUrl: string;
 };
-export type AterbetalningIn = { betalning: string; belopp: number; nyckel: string };
+export type AterbetalningIn = {
+  betalning: string;
+  belopp: number;
+  nyckel: string;
+  /**
+   * forsok: ny idempotensnyckel för ett nytt försök (till exempel radens senaste uppdateringstid), så att Stripe
+   * inte spelar upp ett gammalt svar. metadata[nyckel] är alltid densamma, så hittaAterbetalning hittar alla försök.
+   */
+  forsok?: string;
+};
 
 export interface StripeKlient {
   skapaSession(in_: SessionIn): Promise<{ id: string; url: string }>;
@@ -88,7 +97,7 @@ export function stripeKlient(nyckel: string, fetchFn: typeof fetch = fetch): Str
       const j = await post(
         "/refunds",
         { payment_intent: r.betalning, amount: String(Math.round(r.belopp * 100)), "metadata[nyckel]": r.nyckel },
-        r.nyckel,
+        r.forsok ? `${r.nyckel}-${r.forsok}` : r.nyckel,
       );
       const status = String(j.status);
       // Klarna och liknande kan ge "pending" – pengarna är på väg. Bara failed och canceled är fel.
