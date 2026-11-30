@@ -246,8 +246,8 @@ RLS på utan policyer, som de andra tabellerna. Bara `halvhyra_`-objekt rörs. D
 
   Brevet innehåller inget hot och inget om att hålla inne hyran.
 - **Nya mejl till kunden:** betalningslank, betalningPaminnelse, obetaldStangd, kravSkickat, aterbetalning (med
-  orsak), utfallJa, utfallNej (hyresnämnden som nästa steg). "skickad" får en kvittodel: belopp, datum, säljare och
-  betalnings-id.
+  orsak), utfallJa, utfallNej (hyresnämnden som nästa steg). "skickad" får en kvittodel: belopp, datum, säljare,
+  betalnings-id och "Ingen moms tillkommer".
 - **Nya mejl till ägaren:** kravAttGranska (med länk till /granska), garantiVarning, aterbetalningMisslyckades.
 - **Överallt:** belopp och nedsättning är uppskattningar. Garantin gäller pengarna kunden betalar, inte att
   hyresvärden säger ja. Vi lovar aldrig ett visst utfall.
@@ -307,6 +307,7 @@ Koden kan byggas och läggas ut innan dess. Sajten är gratis tills allt nedan �
    - om enskild firmas organisationsnummer (personnumret) måste visas på sajten. Ägaren vill inte visa det,
    - om Stripe är biträde eller självständigt personuppgiftsansvarig i integritetspolicyn.
 3. Ägaren tar bort "AB" ur namnet i Stripe (offentligt namn och kontoutdragsnamn). Verksamheten är enskild firma.
-4. Ägaren säger om verksamheten är momsregistrerad, så att kvittot visar rätt.
+4. ~~Moms~~ Klart: verksamheten är inte momsregistrerad (ägaren 2026-11-30). Kvittot och villkoren säger "Ingen moms
+   tillkommer".
 5. Ägaren kopierar Stripes testnycklar. Testbetalningen körs på halvhyra.se.
 6. Ägaren säger ja till att betalningen slås på. Webhook och hemligheter i Cloudflare läggs in av Claude.
