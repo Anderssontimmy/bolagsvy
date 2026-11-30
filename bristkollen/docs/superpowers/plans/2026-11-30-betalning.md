@@ -4398,6 +4398,19 @@ describe("Stripes webhook (testläge)", () => {
     expect((await anrop({ ...session(a.id), type: "checkout.session.async_payment_succeeded" })).status).toBe(200);
     expect((await minnesLagring().hamtaViaId(a.id))?.status).toBe("skickad");
   });
+  it("en återbetalning som misslyckas senare (till exempel Klarna) blir misslyckad och görs om av nattjobbet", async () => {
+    vi.stubEnv("HALVHYRA_TESTBETALNING", "ja");
+    const a = await nyttVantande();
+    await minnesLagring().laggTillBetalning({
+      id: "rad-klarna", arendeId: a.id, kortId: a.kortId, typ: "aterbetalning", belopp: 600, orsak: "nej", stripeId: "re_klarna",
+      stripeBetalning: "pi_1", status: "klar", skapad: "2026-12-01T10:00:00.000Z", uppdaterad: "2026-12-01T10:00:00.000Z",
+    });
+    const refund = { type: "refund.failed", data: { object: { id: "re_klarna", status: "failed", metadata: { nyckel: "aterbetalning-rad-klarna" } } } };
+    expect((await anrop(refund)).status).toBe(200);
+    expect((await minnesLagring().betalningar(a.id)).find((b) => b.id === "rad-klarna")?.status).toBe("misslyckad");
+    // En återbetalning som inte är vår (ingen nyckel) ignoreras.
+    expect((await anrop({ type: "refund.failed", data: { object: { id: "re_x", status: "failed", metadata: {} } } })).status).toBe(200);
+  });
 });
 ```
 
@@ -4415,6 +4428,8 @@ Skapa `src/app/api/stripe/route.ts`:
  * Stripes webhook: checkout.session.completed (betald) och checkout.session.async_payment_succeeded.
  * Signaturen kontrolleras först. Betalningen registreras, sedan skickas anmälan. Går utskicket inte
  * svarar vi 500, så att Stripe försöker igen (dubbletter stoppas av Stripe-id:t).
+ * Dessutom refund.failed / refund.updated (status failed): en återbetalning som först var "pending" (till exempel
+ * Klarna) misslyckades senare. Raden blir "misslyckad", och nattjobbet försöker igen och mejlar ägaren.
  */
 import { brand } from "@/config/brand";
 import { basAdress } from "@/lib/arende/http";
@@ -4446,6 +4461,17 @@ export async function POST(request: Request) {
     handelse = JSON.parse(payload);
   } catch {
     return new Response(null, { status: 400 });
+  }
+  if (handelse.type === "refund.failed" || handelse.type === "refund.updated") {
+    const r = handelse.data?.object as { status?: unknown; metadata?: { nyckel?: unknown } | null } | undefined;
+    const nyckel = r?.metadata?.nyckel;
+    if (r?.status === "failed" && typeof nyckel === "string" && nyckel.startsWith("aterbetalning-")) {
+      await t.lagring.uppdateraBetalning(nyckel.slice("aterbetalning-".length), {
+        status: "misslyckad",
+        uppdaterad: new Date().toISOString(),
+      });
+    }
+    return Response.json({ ok: true });
   }
   if (typeof handelse.type !== "string" || !HANDELSER.has(handelse.type)) return Response.json({ ok: true });
   const s = handelse.data?.object;
@@ -5832,8 +5858,8 @@ Betalning är på när `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `SALJARE_NA
 `docs/superpowers/specs/2026-11-30-betalning-design.md`.
 
 - Ägaren sätter priset på /granska och kunden betalar på /betala via Stripe Checkout.
-- Stripes webhook: `https://halvhyra.se/api/stripe`, händelserna `checkout.session.completed` och
-  `checkout.session.async_payment_succeeded`, API-version `2026-05-27.dahlia`.
+- Stripes webhook: `https://halvhyra.se/api/stripe`, händelserna `checkout.session.completed`,
+  `checkout.session.async_payment_succeeded`, `refund.failed` och `refund.updated`, API-version `2026-05-27.dahlia`.
 - Nattjobbet sköter betalningstid, krav, garanti och nya försök med misslyckade återbetalningar.
 - Testläge: `HALVHYRA_TESTBETALNING=ja` ger låtsas-Stripe och knappen "Simulera betalning".
 - Databasen: kör `supabase/2026-11-30-betalning.sql` innan koden driftsätts.
@@ -6052,7 +6078,7 @@ Uppdatera `project_bristkollen.md` och raden i `MEMORY.md`: betalningen byggd oc
 ### När ägaren vill slå på betalningen (senare, eget ja)
 
 1. Ägaren lämnar `SALJARE_NAMN` och `SALJARE_ADRESS` och kopierar Stripes **testnycklar** (sk_test…).
-2. Skapa webhook-endpointen med testnyckeln via `POST https://api.stripe.com/v1/webhook_endpoints` (`url=https://halvhyra.se/api/stripe`, `enabled_events[]=checkout.session.completed`, `enabled_events[]=checkout.session.async_payment_succeeded`, `api_version=2026-05-27.dahlia`). Spara `secret` som `STRIPE_WEBHOOK_SECRET`.
+2. Skapa webhook-endpointen med testnyckeln via `POST https://api.stripe.com/v1/webhook_endpoints` (`url=https://halvhyra.se/api/stripe`, `enabled_events[]=checkout.session.completed`, `enabled_events[]=checkout.session.async_payment_succeeded`, `enabled_events[]=refund.failed`, `enabled_events[]=refund.updated`, `api_version=2026-05-27.dahlia`). Spara `secret` som `STRIPE_WEBHOOK_SECRET`.
 3. Lägg in hemligheterna med `wrangler secret bulk` från en JSON-fil i scratchpad (raderas efteråt). Skriv aldrig ut dem.
 4. Testa hela vägen på halvhyra.se med Stripes testkort: betalning, webhook, utskick, krav, utfall och återbetalning. Kontrollera särskilt att Stripe godtar `success_url` med `#` (annars: byt till `?betald=1` utan token och låt sidan läsa token från `sessionStorage`).
 5. Byt till live-nycklar (ny webhook-endpoint med live-nyckeln) först efter ägarens nästa ja.
