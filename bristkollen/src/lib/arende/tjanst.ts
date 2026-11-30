@@ -53,7 +53,7 @@ export function saljare(env: Env = process.env): Saljare | null {
   if (lage === "test") return env.HALVHYRA_TESTBETALNING === "ja" ? TESTSALJARE : null;
   if (lage !== "skarp") return null;
   const saknas = BETALNINGSVARIABLER.filter((namn) => !env[namn]?.trim());
-  if (saknas.length === 0) return { namn: env.SALJARE_NAMN as string, adress: env.SALJARE_ADRESS as string };
+  if (saknas.length === 0) return { namn: (env.SALJARE_NAMN as string).trim(), adress: (env.SALJARE_ADRESS as string).trim() };
   // Någon har börjat slå på betalning men inte blivit klar. Säg det en gång per process, med bara namnen, aldrig värdena.
   if (!halvInstallningVarnad && (env.STRIPE_SECRET_KEY?.trim() || env.STRIPE_WEBHOOK_SECRET?.trim())) {
     halvInstallningVarnad = true;
@@ -74,7 +74,11 @@ function hamtaBetalning(env: Env, lage: "skarp" | "test"): Betalning | null {
   const s = saljare(env);
   if (!s) return null;
   if (lage === "test") return { stripe: (globalt.__falskStripe ??= falskStripe()), webhookHemlighet: "whsec_test", saljare: s };
-  return { stripe: stripeKlient(env.STRIPE_SECRET_KEY as string), webhookHemlighet: env.STRIPE_WEBHOOK_SECRET as string, saljare: s };
+  return {
+    stripe: stripeKlient((env.STRIPE_SECRET_KEY as string).trim()),
+    webhookHemlighet: (env.STRIPE_WEBHOOK_SECRET as string).trim(),
+    saljare: s,
+  };
 }
 
 export type AktivaTjanster = {

@@ -104,6 +104,13 @@ describe("betalning", () => {
     expect(betalningPa({ HALVHYRA_TESTLAGE: "ja", NODE_ENV: "production", HALVHYRA_TESTBETALNING: "ja" })).toBe(true);
     expect(saljare({ HALVHYRA_TESTLAGE: "ja", NODE_ENV: "production", HALVHYRA_TESTBETALNING: "ja" })?.namn).toBe("Testsäljare");
   });
+  it("trimmar värdena när de används, så att till exempel ett radbrytningstecken efter en hemlighet inte följer med", () => {
+    const env = { ...SKARP, ...STRIPE, SALJARE_NAMN: "  TK innovations ", SALJARE_ADRESS: " Eskilstuna\n", STRIPE_WEBHOOK_SECRET: "whsec_x\n", STRIPE_SECRET_KEY: " sk_live_x\n" };
+    expect(saljare(env)).toEqual({ namn: "TK innovations", adress: "Eskilstuna" });
+    const t = hamtaTjanster(env);
+    expect(t.lage === "skarp" && t.betalning?.saljare).toEqual({ namn: "TK innovations", adress: "Eskilstuna" });
+    expect(t.lage === "skarp" && t.betalning?.webhookHemlighet).toBe("whsec_x");
+  });
   it("är av om någon av de fem variablerna saknas eller bara är blank", () => {
     for (const namn of ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "SALJARE_NAMN", "SALJARE_ADRESS", "GRANSKARE_EPOST"]) {
       expect(betalningPa({ ...SKARP, ...STRIPE, [namn]: undefined }), `${namn} saknas`).toBe(false);
