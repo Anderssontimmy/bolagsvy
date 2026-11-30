@@ -1,5 +1,5 @@
 /**
- * Körs en gång per dag (Vercel Cron, se vercel.json). Vercel skickar CRON_SECRET som Bearer-token.
+ * Körs en gång per dag (Cloudflare Cron Trigger i worker.ts, tidigare Vercel Cron). CRON_SECRET skickas som Bearer-token.
  * Raderar obekräftade ärenden vars länk har gått ut och skickar påminnelser och frågor som har blivit dags.
  */
 import { brand } from "@/config/brand";

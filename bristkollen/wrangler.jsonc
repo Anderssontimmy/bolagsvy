@@ -1,0 +1,24 @@
+// Halvhyra.se på Cloudflare Workers (via @opennextjs/cloudflare).
+// Hemliga värden läggs in med `npx wrangler secret put <NAMN>` och syns inte här:
+// SUPABASE_SECRET_KEY, LANK_HEMLIGHET, CRON_SECRET, RESEND_API_KEY, RESEND_WEBHOOK_SECRET, GRANSKARE_EPOST.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "halvhyra",
+  "main": "worker.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "halvhyra" }],
+  "vars": {
+    "SUPABASE_URL": "https://lajeyhhywlujhughcyjm.supabase.co",
+    "SVAR_DOMAN": "halvhyra.se",
+    "UTSKICK_FRAN": "Halvhyra.se <anmalan@halvhyra.se>"
+  },
+  // Dagligt jobb (se worker.ts): påminnelser, frågor till kunden och städning.
+  // Tomt tills domänen pekar hit och Vercels jobb är avstängt – annars körs jobbet två gånger. Sedan: ["0 7 * * *"].
+  "triggers": { "crons": [] },
+  "observability": { "enabled": true }
+}
