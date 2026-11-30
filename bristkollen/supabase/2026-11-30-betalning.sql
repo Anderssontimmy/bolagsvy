@@ -58,6 +58,9 @@ comment on table public.halvhyra_betalning is
   'Betalningar och återbetalningar. Underlag för bokföringen – sparas i 7 år, även om ärendet raderas.';
 create index if not exists halvhyra_betalning_arende on public.halvhyra_betalning (arende_id);
 create index if not exists halvhyra_betalning_misslyckad on public.halvhyra_betalning (status) where status = 'misslyckad';
+-- Varje sorts återbetalning (utom för dubbelbetalningar) kan bara göras en gång per ärende.
+create unique index if not exists halvhyra_betalning_en_aterbetalning on public.halvhyra_betalning (arende_id, orsak)
+  where typ = 'aterbetalning' and orsak <> 'dubbel';
 alter table public.halvhyra_betalning enable row level security;
 
 commit;

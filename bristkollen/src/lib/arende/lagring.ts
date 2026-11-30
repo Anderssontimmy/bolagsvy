@@ -3,13 +3,13 @@
  * Minnesvarianten används i testläget, Supabase (REST, utan SDK) i skarpt läge.
  */
 import type { Kategori } from "@/lib/ai/typer";
-import type { Arende } from "./status";
+import type { Arende, Orsak } from "./status";
 
 export type Meddelande = {
   id: string;
   arendeId: string;
   riktning: "ut" | "in";
-  typ: "anmalan" | "paminnelse" | "kundsvar" | "hyresvardssvar" | "okand_avsandare";
+  typ: "anmalan" | "paminnelse" | "kundsvar" | "krav" | "hyresvardssvar" | "okand_avsandare";
   fran: string;
   till: string;
   kopia: string | null;
@@ -37,9 +37,30 @@ export type Bilaga = {
   skapad: string;
 };
 
+/** En betalning eller återbetalning. Underlag för bokföringen – sparas även om ärendet raderas. */
+export type Betalningsrad = {
+  id: string;
+  /** Null när ärendet har raderats. */
+  arendeId: string | null;
+  kortId: string;
+  typ: "betalning" | "aterbetalning";
+  /** Kronor. */
+  belopp: number;
+  /** Null för ärendets betalning. "dubbel" för en andra betalning och dess återbetalning. */
+  orsak: Orsak | null;
+  /** Session-id för betalning, återbetalnings-id när återbetalningen lyckats. Unikt. */
+  stripeId: string | null;
+  /** Stripes payment intent – behövs för att återbetala. */
+  stripeBetalning: string | null;
+  status: "klar" | "vantar" | "misslyckad";
+  skapad: string;
+  uppdaterad: string;
+};
+
 export interface ArendeLagring {
   namn: "minne" | "supabase";
   skapa(a: Arende): Promise<void>;
+  hamtaViaId(id: string): Promise<Arende | null>;
   hamtaViaBekrafta(hash: string): Promise<Arende | null>;
   hamtaViaKortId(kortId: string): Promise<Arende | null>;
   uppdatera(id: string, andring: Partial<Arende>): Promise<void>;
@@ -47,15 +68,52 @@ export interface ArendeLagring {
   meddelanden(arendeId: string): Promise<Meddelande[]>;
   laggTillBilaga(b: Bilaga): Promise<void>;
   bilagor(arendeId: string): Promise<Bilaga[]>;
-  /** Ärenden där påminnelser och frågor kan behöva gå ut. */
+  /** "dubblett" när en rad med samma Stripe-id redan finns. */
+  laggTillBetalning(b: Betalningsrad): Promise<"ny" | "dubblett">;
+  uppdateraBetalning(id: string, andring: Partial<Betalningsrad>): Promise<void>;
+  betalningar(arendeId: string): Promise<Betalningsrad[]>;
+  /**
+   * Återbetalningar att försöka igen: misslyckade, och – om fastnadeFore anges – väntande som inte har ändrats sedan
+   * dess (till exempel om processen dog mellan sparandet och Stripes svar).
+   */
+  misslyckadeAterbetalningar(fastnadeFore?: string): Promise<Betalningsrad[]>;
+  /**
+   * Ärenden som den dagliga körningen ska titta på: öppna, väntar på betalning, betalda men inte skickade,
+   * och betalda åtgärdade ärenden utan utfall.
+   */
   aktiva(): Promise<Arende[]>;
   /** Obekräftade ärenden vars bekräftelselänk har gått ut. */
   utgangna(nu: string): Promise<Arende[]>;
+  /** Raderar ärendet med meddelanden och bilagor. Betalningsraderna sparas, utan koppling till ärendet. */
   radera(id: string): Promise<void>;
 }
 
-export type Minne = { arenden: Map<string, Arende>; meddelanden: Meddelande[]; bilagor: Bilaga[] };
-export const tomtMinne = (): Minne => ({ arenden: new Map(), meddelanden: [], bilagor: [] });
+export type Minne = { arenden: Map<string, Arende>; meddelanden: Meddelande[]; bilagor: Bilaga[]; betalningar: Betalningsrad[] };
+export const tomtMinne = (): Minne => ({ arenden: new Map(), meddelanden: [], bilagor: [], betalningar: [] });
+
+/**
+ * Varje sorts återbetalning (utom för dubbelbetalningar) får bara göras en gång per ärende.
+ * Samma regel som det unika indexet halvhyra_betalning_en_aterbetalning i databasen. Skyddar mot dubbelklick
+ * och mot att nattjobbet och ägaren gör samma sak samtidigt.
+ */
+function arSammaAterbetalning(x: Betalningsrad, b: Betalningsrad): boolean {
+  return (
+    b.typ === "aterbetalning" &&
+    b.orsak !== "dubbel" &&
+    b.arendeId !== null &&
+    x.typ === "aterbetalning" &&
+    x.arendeId === b.arendeId &&
+    x.orsak === b.orsak
+  );
+}
+
+/** Samma urval som filtret i supabaseLagring.aktiva(). */
+export function arAktivt(a: Pick<Arende, "status" | "betald" | "utfall">): boolean {
+  if (a.status === "skickad" || a.status === "besvarad" || a.status === "vantar_betalning") return true;
+  if (a.status === "atgardad") return a.betald !== null && a.utfall === null;
+  if (a.status === "obetald") return a.betald !== null;
+  return false;
+}
 
 // Ligger på globalThis så att innehållet överlever omladdning i utvecklingsläget.
 const globalt = globalThis as unknown as { __arendeMinne?: Minne };
@@ -69,6 +127,9 @@ export function minnesLagring(minne: Minne = (globalt.__arendeMinne ??= tomtMinn
     namn: "minne",
     async skapa(a) {
       minne.arenden.set(a.id, { ...a });
+    },
+    async hamtaViaId(id) {
+      return hitta((a) => a.id === id);
     },
     async hamtaViaBekrafta(hash) {
       return hitta((a) => a.bekraftaHash === hash);
@@ -95,15 +156,37 @@ export function minnesLagring(minne: Minne = (globalt.__arendeMinne ??= tomtMinn
       return minne.bilagor.filter((b) => b.arendeId === arendeId);
     },
     async aktiva() {
-      return [...minne.arenden.values()].filter((a) => a.status === "skickad" || a.status === "besvarad");
+      return [...minne.arenden.values()].filter(arAktivt);
     },
     async utgangna(nu) {
       return [...minne.arenden.values()].filter((a) => a.status === "vantar_bekraftelse" && a.bekraftaGiltigTill < nu);
+    },
+    async laggTillBetalning(b) {
+      if (b.stripeId && minne.betalningar.some((x) => x.stripeId === b.stripeId)) return "dubblett";
+      if (minne.betalningar.some((x) => arSammaAterbetalning(x, b))) return "dubblett";
+      minne.betalningar.push({ ...b });
+      return "ny";
+    },
+    async uppdateraBetalning(id, andring) {
+      minne.betalningar = minne.betalningar.map((b) => (b.id === id ? { ...b, ...andring } : b));
+    },
+    async betalningar(arendeId) {
+      return minne.betalningar.filter((b) => b.arendeId === arendeId).sort((a, b) => a.skapad.localeCompare(b.skapad)).map((b) => ({ ...b }));
+    },
+    async misslyckadeAterbetalningar(fastnadeFore) {
+      return minne.betalningar
+        .filter(
+          (b) =>
+            b.typ === "aterbetalning" &&
+            (b.status === "misslyckad" || (fastnadeFore !== undefined && b.status === "vantar" && b.uppdaterad < fastnadeFore)),
+        )
+        .map((b) => ({ ...b }));
     },
     async radera(id) {
       minne.arenden.delete(id);
       minne.meddelanden = minne.meddelanden.filter((m) => m.arendeId !== id);
       minne.bilagor = minne.bilagor.filter((b) => b.arendeId !== id);
+      minne.betalningar = minne.betalningar.map((b) => (b.arendeId === id ? { ...b, arendeId: null } : b));
     },
   };
 }
@@ -130,7 +213,10 @@ export function supabaseLagring(url: string, nyckel: string, fetchFn: typeof fet
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
       cache: "no-store",
     });
-    if (!svar.ok) throw new Error(`Supabase svarade ${svar.status}`);
+    if (!svar.ok) {
+      const kod = ((await svar.json().catch(() => null)) as { code?: unknown } | null)?.code;
+      throw new Error(`Supabase svarade ${svar.status}${typeof kod === "string" ? ` (${kod})` : ""}`);
+    }
     const text = await svar.text();
     return text ? (JSON.parse(text) as unknown) : null;
   }
@@ -144,6 +230,7 @@ export function supabaseLagring(url: string, nyckel: string, fetchFn: typeof fet
     async skapa(a) {
       await anrop("/halvhyra_arende", { method: "POST", body: tillRad(a), prefer: "return=minimal" });
     },
+    hamtaViaId: (arendeId) => en("id", arendeId),
     hamtaViaBekrafta: (hash) => en("bekrafta_hash", hash),
     hamtaViaKortId: (kortId) => en("kort_id", kortId),
     async uppdatera(arendeId, andring) {
@@ -162,8 +249,36 @@ export function supabaseLagring(url: string, nyckel: string, fetchFn: typeof fet
       await anrop("/halvhyra_bilaga", { method: "POST", body: tillRad(b), prefer: "return=minimal" });
     },
     bilagor: (arendeId) => rader<Bilaga>(`/halvhyra_bilaga?arende_id=eq.${id(arendeId)}&select=*&order=skapad.asc`),
-    aktiva: () => rader<Arende>("/halvhyra_arende?status=in.(skickad,besvarad)&select=*"),
+    aktiva: () =>
+      rader<Arende>(
+        "/halvhyra_arende?or=(status.in.(skickad,besvarad,vantar_betalning),and(status.eq.atgardad,betald.not.is.null,utfall.is.null),and(status.eq.obetald,betald.not.is.null))&select=*",
+      ),
     utgangna: (nu) => rader<Arende>(`/halvhyra_arende?status=eq.vantar_bekraftelse&bekrafta_giltig_till=lt.${id(nu)}&select=*`),
+    async laggTillBetalning(b) {
+      try {
+        const svar = (await anrop("/halvhyra_betalning?on_conflict=stripe_id", {
+          method: "POST",
+          body: tillRad(b),
+          prefer: "resolution=ignore-duplicates,return=representation",
+        })) as unknown[];
+        return svar.length === 0 ? "dubblett" : "ny";
+      } catch (e) {
+        // 23505 (unik nyckel): samma sorts återbetalning finns redan (index halvhyra_betalning_en_aterbetalning).
+        // Andra fel, även andra 409 (till exempel 23503 när ärendet raderats samtidigt), kastas vidare.
+        if (e instanceof Error && e.message.includes("(23505)")) return "dubblett";
+        throw e;
+      }
+    },
+    async uppdateraBetalning(radId, andring) {
+      await anrop(`/halvhyra_betalning?id=eq.${id(radId)}`, { method: "PATCH", body: tillRad(andring), prefer: "return=minimal" });
+    },
+    betalningar: (arendeId) => rader<Betalningsrad>(`/halvhyra_betalning?arende_id=eq.${id(arendeId)}&select=*&order=skapad.asc`),
+    misslyckadeAterbetalningar: (fastnadeFore) =>
+      rader<Betalningsrad>(
+        fastnadeFore === undefined
+          ? "/halvhyra_betalning?typ=eq.aterbetalning&status=eq.misslyckad&select=*&order=skapad.asc"
+          : `/halvhyra_betalning?typ=eq.aterbetalning&or=(status.eq.misslyckad,and(status.eq.vantar,uppdaterad.lt.${id(fastnadeFore)}))&select=*&order=skapad.asc`,
+      ),
     async radera(arendeId) {
       await anrop(`/halvhyra_arende?id=eq.${id(arendeId)}`, { method: "DELETE", prefer: "return=minimal" });
     },
