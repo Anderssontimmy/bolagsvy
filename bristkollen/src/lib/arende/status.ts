@@ -8,8 +8,25 @@ export const PAMINNELSE_EFTER_DAGAR = 7;
 /** Dagar efter anmälan då vi frågar kunden om bristen är åtgärdad. */
 export const KUNDFRAGA_DAGAR = [14, 30] as const;
 
-/** vantar_granskning och avvisad används bara när ägaren granskar ärenden innan de skickas (GRANSKARE_EPOST). */
-export type ArendeStatus = "vantar_bekraftelse" | "vantar_granskning" | "avvisad" | "skickad" | "besvarad" | "atgardad";
+/**
+ * vantar_granskning och avvisad används bara när ägaren granskar ärenden innan de skickas (GRANSKARE_EPOST).
+ * vantar_betalning, obetald och avbruten används bara när betalning är på.
+ */
+export type ArendeStatus =
+  | "vantar_bekraftelse"
+  | "vantar_granskning"
+  | "avvisad"
+  | "vantar_betalning"
+  | "obetald"
+  | "skickad"
+  | "besvarad"
+  | "atgardad"
+  | "avbruten";
+
+export type KravStatus = "vantar_granskning" | "skickat";
+export type Utfall = "ja" | "nej" | "utgatt";
+/** Varför pengar betalas tillbaka. "dubbel" = kunden betalade två gånger. */
+export type Orsak = "nej" | "utgatt" | "mellanskillnad" | "manuell" | "dubbel";
 
 export type Arende = {
   id: string;
@@ -48,9 +65,36 @@ export type Arende = {
   ingetSvarMeddelat: boolean;
   kundfragor: number;
   atgardad: string | null;
+  /** Månadshyra i hela kronor. Obligatorisk i /anmal sedan 2026-11-30, null i äldre ärenden. */
   manadshyra: number | null;
   /** Ägarens förklaring till kunden när ärendet avvisas. */
   avvisadOrsak: string | null;
+  /** Priset ägaren satte, i kronor (195–5 000). */
+  pris: number | null;
+  /** Svensk dag då betalningslänken skickades, ÅÅÅÅ-MM-DD. */
+  prisSatt: string | null;
+  /** Sista dagen länken gäller (prisSatt + 14). */
+  betalaSenast: string | null;
+  betalPaminnelse: boolean;
+  /** När Stripe bekräftade betalningen (ISO-tid). Null = inte betalt. */
+  betald: string | null;
+  kravStatus: KravStatus | null;
+  /** Dagen kravet togs fram. Påminnelserna till ägaren räknas härifrån. */
+  kravBegart: string | null;
+  kravFran: string | null;
+  kravTill: string | null;
+  /** Spannet från kalkylatorn. Null när spann saknas (yta eller kyla på 20 °C eller mer). */
+  kravMin: number | null;
+  kravMax: number | null;
+  kravBelopp: number | null;
+  kravSkickad: string | null;
+  /** kravSkickad + 60. Har inget ja markerats då betalas allt tillbaka. */
+  garantiSlut: string | null;
+  garantiVarnad: boolean;
+  utfall: Utfall | null;
+  /** Beviljad nedsättning i kronor (vid ja). */
+  utfallBelopp: number | null;
+  utfallDatum: string | null;
 };
 
 export type KundMejl =

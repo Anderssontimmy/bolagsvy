@@ -131,3 +131,62 @@ alter table public.halvhyra_bilaga enable row level security;
 
 -- Privat bucket för kundens foton och hyresvärdens bilagor.
 insert into storage.buckets (id, name, public) values ('halvhyra-bilagor', 'halvhyra-bilagor', false) on conflict (id) do nothing;
+
+-- ---------------------------------------------------------------------------
+-- Betalning med garanti (2026-11-30). Samma innehåll som supabase/2026-11-30-betalning.sql,
+-- så att en ny databas får allt genom att köra den här filen.
+-- Se docs/superpowers/specs/2026-11-30-betalning-design.md
+
+alter table public.halvhyra_arende
+  add column if not exists pris integer check (pris between 195 and 5000),
+  add column if not exists pris_satt date,
+  add column if not exists betala_senast date,
+  add column if not exists betal_paminnelse boolean not null default false,
+  add column if not exists betald timestamptz,
+  add column if not exists krav_status text check (krav_status in ('vantar_granskning', 'skickat')),
+  add column if not exists krav_begart date,
+  add column if not exists krav_fran date,
+  add column if not exists krav_till date,
+  add column if not exists krav_min integer,
+  add column if not exists krav_max integer,
+  add column if not exists krav_belopp integer check (krav_belopp > 0),
+  add column if not exists krav_skickad date,
+  add column if not exists garanti_slut date,
+  add column if not exists garanti_varnad boolean not null default false,
+  add column if not exists utfall text check (utfall in ('ja', 'nej', 'utgatt')),
+  add column if not exists utfall_belopp integer check (utfall_belopp > 0),
+  add column if not exists utfall_datum date;
+
+alter table public.halvhyra_arende drop constraint if exists halvhyra_arende_status_check;
+alter table public.halvhyra_arende add constraint halvhyra_arende_status_check check (
+  status in ('vantar_bekraftelse', 'vantar_granskning', 'avvisad', 'vantar_betalning', 'obetald',
+             'skickad', 'besvarad', 'atgardad', 'avbruten')
+);
+
+drop index if exists public.halvhyra_arende_aktiva;
+create index if not exists halvhyra_arende_aktiva on public.halvhyra_arende (status)
+  where status in ('skickad', 'besvarad', 'vantar_betalning', 'obetald', 'atgardad');
+
+alter table public.halvhyra_meddelande drop constraint if exists halvhyra_meddelande_typ_check;
+alter table public.halvhyra_meddelande add constraint halvhyra_meddelande_typ_check check (
+  typ in ('anmalan', 'paminnelse', 'kundsvar', 'krav', 'hyresvardssvar', 'okand_avsandare')
+);
+
+create table if not exists public.halvhyra_betalning (
+  id uuid primary key,
+  arende_id uuid references public.halvhyra_arende (id) on delete set null,
+  kort_id text not null,
+  typ text not null check (typ in ('betalning', 'aterbetalning')),
+  belopp integer not null check (belopp > 0),
+  orsak text check (orsak in ('nej', 'utgatt', 'mellanskillnad', 'manuell', 'dubbel')),
+  stripe_id text unique,
+  stripe_betalning text,
+  status text not null check (status in ('klar', 'vantar', 'misslyckad')),
+  skapad timestamptz not null default now(),
+  uppdaterad timestamptz not null default now()
+);
+comment on table public.halvhyra_betalning is
+  'Betalningar och återbetalningar. Underlag för bokföringen – sparas i 7 år, även om ärendet raderas.';
+create index if not exists halvhyra_betalning_arende on public.halvhyra_betalning (arende_id);
+create index if not exists halvhyra_betalning_misslyckad on public.halvhyra_betalning (status) where status = 'misslyckad';
+alter table public.halvhyra_betalning enable row level security;
