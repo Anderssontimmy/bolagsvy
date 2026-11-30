@@ -173,7 +173,7 @@ export function dagarMellan(fran: string, till: string): number {
 
 /** Kunden kan svara hyresvärden medan ärendet är öppet, och i betalda ärenden tills utfallet är markerat. */
 export function kanSvara(a: Arende): boolean {
-  return OPPEN.includes(a.status) || (a.status === "atgardad" && arBetald(a) && a.utfall === null);
+  return a.utfall === null && (OPPEN.includes(a.status) || (a.status === "atgardad" && arBetald(a)));
 }
 
 /** Ett krav kan tas fram en gång per betalt ärende, efter att anmälan skickats och innan utfallet är markerat. */
@@ -228,6 +228,7 @@ export function nastaSteg(a: Arende, h: Handelse): Steg | null {
       if (!OPPEN.includes(a.status)) return null;
       const atgardat: Arende = { ...a, status: "atgardad", atgardad: h.datum, nastaPaminnelse: null };
       if (!arBetald(a)) return { arende: atgardat, atgarder: [{ typ: "mejlaKund", mejl: "avslutat" }] };
+      if (a.utfall !== null) return { arende: atgardat, atgarder: [] };
       const krav = kanBegaraKrav(atgardat) ? begarKrav(atgardat, h.idag) : { arende: atgardat, atgarder: [] };
       return { arende: krav.arende, atgarder: [{ typ: "mejlaKund", mejl: "atgardadBetald" }, ...krav.atgarder] };
     }
@@ -330,7 +331,7 @@ function betalningsKontroll(a: Arende, idag: string): Steg {
 
 function paminnelserOchFragor(a: Arende, idag: string): Steg {
   const skickadDatum = a.skickadDatum;
-  if (!OPPEN.includes(a.status) || !skickadDatum) return { arende: a, atgarder: [] };
+  if (!OPPEN.includes(a.status) || !skickadDatum || a.utfall !== null) return { arende: a, atgarder: [] };
   let arende = a;
   const atgarder: Atgard[] = [];
 

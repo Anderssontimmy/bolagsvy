@@ -312,4 +312,19 @@ describe("krav, utfall och garanti", () => {
     const nej = nastaSteg(kravSkickat(), { typ: "utfallMarkerat", ja: false, belopp: null, idag: "2027-01-20" })!.arende;
     expect(nastaSteg(nej, { typ: "kundenSvarade", text: "Hej" })).toBeNull();
   });
+  it("efter utfallet skickas inga påminnelser eller kundfrågor", () => {
+    const ja = nastaSteg(betalt(), { typ: "utfallMarkerat", ja: true, belopp: 2000, idag: "2026-12-05" })!.arende;
+    expect(kontroll(ja, "2026-12-08")?.atgarder).toEqual([]);
+    expect(kontroll(ja, "2026-12-15")?.atgarder).toEqual([]);
+  });
+  it("efter utfallet kan kunden inte längre svara hyresvärden", () => {
+    const ja = nastaSteg(betalt({ status: "besvarad" }), { typ: "utfallMarkerat", ja: true, belopp: 2000, idag: "2026-12-05" })!.arende;
+    expect(nastaSteg(ja, { typ: "kundenSvarade", text: "Hej" })).toBeNull();
+  });
+  it("efter utfallet avslutas ärendet utan mejl om krav när kunden markerar åtgärdat", () => {
+    const ja = nastaSteg(betalt({ status: "besvarad" }), { typ: "utfallMarkerat", ja: true, belopp: 2000, idag: "2026-12-05" })!.arende;
+    const steg = nastaSteg(ja, { typ: "kundenAtgardad", datum: "2026-12-10", idag: "2026-12-12" });
+    expect(steg?.arende).toMatchObject({ status: "atgardad", atgardad: "2026-12-10", nastaPaminnelse: null, kravStatus: null });
+    expect(steg?.atgarder).toEqual([]);
+  });
 });
