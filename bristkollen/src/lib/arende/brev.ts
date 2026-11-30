@@ -5,7 +5,7 @@
  */
 import { brand } from "@/config/brand";
 import { BRISTTYPER } from "@/data/procentsatser";
-import { datumText } from "@/lib/format";
+import { datumText, kronor } from "@/lib/format";
 import { plusDagar, type Arende } from "./status";
 import type { AnmalanData } from "./validering";
 
@@ -135,10 +135,14 @@ type KravArende = Pick<
  * Inga hot och inget om att hålla inne hyran. Utkast – se docs/JURIST-TODO.md.
  */
 export function skapaKrav(a: KravArende): Mejltext {
+  // Ett krav med luckor ska aldrig skickas till hyresvärden.
+  if (!a.skickadDatum || !a.kravFran || !a.kravTill || a.kravBelopp === null || !a.kravSkickad) {
+    throw new Error("Kravet saknar uppgifter");
+  }
   const brist = BRISTTYPER.find((b) => b.id === a.brist)?.namn ?? a.brist;
-  const anmald = a.skickadDatum ? datumText(a.skickadDatum) : "";
-  const belopp = new Intl.NumberFormat("sv-SE", { maximumFractionDigits: 0 }).format(a.kravBelopp ?? 0);
-  const svarSenast = a.kravSkickad ? datumText(plusDagar(a.kravSkickad, 14)) : "";
+  const anmald = datumText(a.skickadDatum);
+  const belopp = kronor(a.kravBelopp);
+  const svarSenast = datumText(plusDagar(a.kravSkickad, 14));
   return {
     amne: `Krav på hyresnedsättning: ${brist} – ${a.gatuadress}, lgh ${a.lagenhetsnummer}`,
     text: `Till ${a.hyresvardNamn}
@@ -147,7 +151,7 @@ Den ${anmald} anmälde jag en brist i min lägenhet: ${brist}. ${a.atgardad ? `B
 
 En hyresgäst har rätt till skälig nedsättning av hyran när lägenheten är bristfällig (12 kap. 11 § jordabalken).
 
-Jag begär nedsättning av hyran med ${belopp} kr för tiden ${a.kravFran ? datumText(a.kravFran) : ""} till och med ${a.kravTill ? datumText(a.kravTill) : ""}.
+Jag begär nedsättning av hyran med ${belopp} för tiden ${datumText(a.kravFran)} till och med ${datumText(a.kravTill)}.
 
 Jag ber er svara skriftligt senast ${svarSenast}, till exempel genom att bekräfta att beloppet dras av på nästa hyresavi. Svara på det här mejlet, så når svaret mig.
 

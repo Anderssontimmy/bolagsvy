@@ -3,7 +3,7 @@
  * Två anrop: skapa Checkout Session och återbetala. Plus kontroll av webhookens signatur med Web Crypto.
  */
 
-/** Kontots API-version 2026-11-30. Samma version används för webhooken. */
+/** Kontots API-version (kontrollerad 2026-11-30). Samma version används för webhooken. */
 export const STRIPE_VERSION = "2026-05-27.dahlia";
 const BAS = "https://api.stripe.com/v1";
 /** Webhooken godtar högst 5 minuter gamla händelser. */
@@ -31,12 +31,21 @@ export interface StripeKlient {
   hittaAterbetalning(betalning: string, nyckel: string): Promise<{ id: string } | null>;
 }
 
+/** Felet för ett svar som inte är 2xx. Tar med Stripes felkod när den finns, till exempel "Stripe svarade 402 (card_declined)". */
+async function stripeFel(svar: Response): Promise<Error> {
+  const j = (await svar.json().catch(() => null)) as { error?: { code?: unknown } } | null;
+  const kod = typeof j?.error?.code === "string" ? j.error.code : "";
+  return new Error(`Stripe svarade ${svar.status}${kod ? ` (${kod})` : ""}`);
+}
+
 export function stripeKlient(nyckel: string, fetchFn: typeof fetch = fetch): StripeKlient {
+  // cache: "no-store" – återbetalningssökningen hindrar dubbla återbetalningar och får aldrig komma ur en cache.
   async function hamta(sokvag: string) {
     const svar = await fetchFn(`${BAS}${sokvag}`, {
       headers: { Authorization: `Bearer ${nyckel}`, "Stripe-Version": STRIPE_VERSION },
+      cache: "no-store",
     });
-    if (!svar.ok) throw new Error(`Stripe svarade ${svar.status}`);
+    if (!svar.ok) throw await stripeFel(svar);
     return (await svar.json()) as Record<string, unknown>;
   }
   async function post(sokvag: string, falt: Record<string, string>, idempotens?: string) {
@@ -49,8 +58,9 @@ export function stripeKlient(nyckel: string, fetchFn: typeof fetch = fetch): Str
         ...(idempotens ? { "Idempotency-Key": idempotens } : {}),
       },
       body: new URLSearchParams(falt).toString(),
+      cache: "no-store",
     });
-    if (!svar.ok) throw new Error(`Stripe svarade ${svar.status}`);
+    if (!svar.ok) throw await stripeFel(svar);
     return (await svar.json()) as Record<string, unknown>;
   }
 
@@ -83,7 +93,8 @@ export function stripeKlient(nyckel: string, fetchFn: typeof fetch = fetch): Str
       const status = String(j.status);
       // Klarna och liknande kan ge "pending" – pengarna är på väg. Bara failed och canceled är fel.
       if (status === "failed" || status === "canceled") throw new Error(`Återbetalningen ${status}`);
-      return { id: String(j.id), status };
+      if (typeof j.id !== "string") throw new Error("Stripe gav inget id för återbetalningen");
+      return { id: j.id, status };
     },
     async hittaAterbetalning(betalning, nyckelAttHitta) {
       const j = await hamta(`/refunds?payment_intent=${encodeURIComponent(betalning)}&limit=100`);
@@ -91,7 +102,10 @@ export function stripeKlient(nyckel: string, fetchFn: typeof fetch = fetch): Str
       const traff = lista.find(
         (r) => r.metadata?.nyckel === nyckelAttHitta && r.status !== "failed" && r.status !== "canceled" && typeof r.id === "string",
       );
-      return traff ? { id: traff.id as string } : null;
+      if (traff) return { id: traff.id as string };
+      // Fler återbetalningar än vi hämtade: då vet vi inte att den saknas. Hellre fel än en dubbel återbetalning.
+      if (j.has_more === true) throw new Error("För många återbetalningar att söka bland");
+      return null;
     },
   };
 }
@@ -147,11 +161,12 @@ export async function verifieraStripeSignatur(
   hemlighet: string,
   nuSek: number = Math.floor(Date.now() / 1000),
 ): Promise<boolean> {
-  if (!header) return false;
+  if (!header || !hemlighet) return false;
   const delar = header.split(",").map((d) => d.trim().split("="));
-  const t = Number(delar.find(([k]) => k === "t")?.[1]);
+  // Tiden behålls som text och signeras exakt som den står i headern. Number(t) används bara för tidsgränsen.
+  const t = delar.find(([k]) => k === "t")?.[1];
   const signaturer = delar.filter(([k, v]) => k === "v1" && v).map(([, v]) => v);
-  if (!Number.isFinite(t) || signaturer.length === 0 || Math.abs(nuSek - t) > TOLERANS_SEK) return false;
+  if (!t || !/^\d+$/.test(t) || signaturer.length === 0 || Math.abs(nuSek - Number(t)) > TOLERANS_SEK) return false;
   const kodare = new TextEncoder();
   const nyckel = await crypto.subtle.importKey("raw", kodare.encode(hemlighet), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const vantad = hex(await crypto.subtle.sign("HMAC", nyckel, kodare.encode(`${t}.${payload}`)));

@@ -103,9 +103,16 @@ describe("skapaKrav", () => {
     expect(skapaKrav({ ...a, atgardad: null }).text).toContain("Bristen finns fortfarande kvar.");
   });
   it("nämner bara 12 kap. 11 § jordabalken och aldrig att hålla inne hyran", () => {
-    expect(krav.text).toContain("12 kap. 11 § jordabalken");
-    expect(krav.text.match(/§/g)).toHaveLength(1);
-    expect(krav.text).not.toMatch(/inne hyran|innehålla|hyresgästföreningen/i);
+    // Bara mallen räknas. Den ursprungliga anmälan nedanför är kundens egen text.
+    const mall = krav.text.split("---------- Anmälan som skickades")[0];
+    expect(mall).toContain("12 kap. 11 § jordabalken");
+    expect(mall.match(/§/g)).toHaveLength(1);
+    expect(mall).not.toMatch(/inne hyran|innehålla|hyresgästföreningen/i);
+  });
+  it("kastar ett fel i stället för att skicka ett krav med luckor", () => {
+    expect(() => skapaKrav({ ...a, kravBelopp: null })).toThrow("Kravet saknar uppgifter");
+    expect(() => skapaKrav({ ...a, kravSkickad: null })).toThrow("Kravet saknar uppgifter");
+    expect(() => skapaKrav({ ...a, kravFran: null })).toThrow("Kravet saknar uppgifter");
   });
   it("har sidfoten och den ursprungliga anmälan", () => {
     expect(krav.text).toContain("på uppdrag av Anna Andersson");
