@@ -186,6 +186,9 @@ create table if not exists public.halvhyra_betalning (
   skapad timestamptz not null default now(),
   uppdaterad timestamptz not null default now()
 );
+-- En återbetalning utan orsak skulle slippa förbi det unika indexet nedan (null räknas som olika).
+alter table public.halvhyra_betalning drop constraint if exists halvhyra_betalning_aterbetalning_orsak;
+alter table public.halvhyra_betalning add constraint halvhyra_betalning_aterbetalning_orsak check (typ <> 'aterbetalning' or orsak is not null);
 comment on table public.halvhyra_betalning is
   'Betalningar och återbetalningar. Underlag för bokföringen – sparas i 7 år, även om ärendet raderas.';
 create index if not exists halvhyra_betalning_arende on public.halvhyra_betalning (arende_id);

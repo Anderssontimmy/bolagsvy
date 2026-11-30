@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import {
   betalaToken,
   betalningPa,
@@ -73,6 +73,15 @@ describe("betalning", () => {
     GRANSKARE_EPOST: "agare@exempel.se",
   };
 
+  // Varningen vid halv inställning ska inte skräpa ner testutskriften.
+  let varna: MockInstance<typeof console.warn>;
+  beforeEach(() => {
+    varna = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("är av i skarpt läge utan Stripe-nycklar, säljaruppgifter eller granskare", () => {
     const t = hamtaTjanster(SKARP);
     expect(t.lage === "skarp" && t.betalning).toBeNull();
@@ -94,6 +103,43 @@ describe("betalning", () => {
     expect(pa.lage === "test" && pa.betalning?.webhookHemlighet).toBe("whsec_test");
     expect(betalningPa({ HALVHYRA_TESTLAGE: "ja", NODE_ENV: "production", HALVHYRA_TESTBETALNING: "ja" })).toBe(true);
     expect(saljare({ HALVHYRA_TESTLAGE: "ja", NODE_ENV: "production", HALVHYRA_TESTBETALNING: "ja" })?.namn).toBe("Testsäljare");
+  });
+  it("är av om någon av de fem variablerna saknas eller bara är blank", () => {
+    for (const namn of ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "SALJARE_NAMN", "SALJARE_ADRESS", "GRANSKARE_EPOST"]) {
+      expect(betalningPa({ ...SKARP, ...STRIPE, [namn]: undefined }), `${namn} saknas`).toBe(false);
+      expect(betalningPa({ ...SKARP, ...STRIPE, [namn]: "   " }), `${namn} är blank`).toBe(false);
+    }
+    const t = hamtaTjanster({ ...SKARP, ...STRIPE, SALJARE_NAMN: undefined });
+    expect(t.lage === "skarp" && t.betalning).toBeNull();
+  });
+  it("varnar en gång, med bara namnen på det som saknas, när inställningen är halv", async () => {
+    vi.resetModules(); // ny modul, så att varningen inte redan är utskriven av ett tidigare test
+    const { betalningPa: pa } = await import("./tjanst");
+    const halv = { ...SKARP, ...STRIPE, SALJARE_ADRESS: "   ", GRANSKARE_EPOST: undefined };
+    expect(pa(halv)).toBe(false);
+    expect(pa(halv)).toBe(false);
+    expect(varna).toHaveBeenCalledTimes(1);
+    const text = String(varna.mock.calls[0][0]);
+    expect(text).toBe("Betalning är avstängd – saknas: SALJARE_ADRESS, GRANSKARE_EPOST");
+    for (const varde of ["sk_live_x", "whsec_x", "TK innovations", "Eskilstuna", "agare@exempel.se"]) {
+      expect(text).not.toContain(varde);
+    }
+  });
+  it("varnar inte när betalning aldrig har ställts in, och inte när allt finns", async () => {
+    vi.resetModules();
+    const { betalningPa: pa } = await import("./tjanst");
+    expect(pa(SKARP)).toBe(false);
+    // Bara säljaruppgifter, inga Stripe-nycklar: ingen har försökt slå på betalning.
+    expect(pa({ ...SKARP, SALJARE_NAMN: "TK innovations", SALJARE_ADRESS: "Eskilstuna" })).toBe(false);
+    expect(pa({ ...SKARP, ...STRIPE })).toBe(true);
+    expect(varna).not.toHaveBeenCalled();
+  });
+  it("testläget använder samma låtsas-Stripe i varje anrop, så att den minns mellan förfrågningar", () => {
+    const env = { HALVHYRA_TESTLAGE: "ja", NODE_ENV: "production", HALVHYRA_TESTBETALNING: "ja" };
+    const stripe = (t: ReturnType<typeof hamtaTjanster>) => (t.lage === "test" ? t.betalning?.stripe : undefined);
+    const forsta = stripe(hamtaTjanster(env));
+    expect(forsta).toBeDefined();
+    expect(stripe(hamtaTjanster(env))).toBe(forsta);
   });
   it("betalningstoken fungerar inte som sid- eller granskningstoken, och tvärtom", () => {
     const b = betalaToken("abcde23456", "hemlis");

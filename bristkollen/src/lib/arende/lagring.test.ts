@@ -90,13 +90,23 @@ describe("minnesLagring", () => {
     expect(await l.laggTillBetalning({ ...ater("r6", "nej"), arendeId: "annat-arende" })).toBe("ny");
   });
   it("behåller betalningarna när ärendet raderas, utan koppling till ärendet", async () => {
-    const l = minnesLagring(tomtMinne());
+    const minne = tomtMinne();
+    const l = minnesLagring(minne);
     const a = exempelArende();
     await l.skapa(a);
     await l.laggTillBetalning(betalning());
     await l.radera(a.id);
     expect(await l.betalningar(a.id)).toEqual([]);
     expect(await l.hamtaViaId(a.id)).toBeNull();
+    // Raden finns kvar, bara utan koppling till ärendet.
+    expect(minne.betalningar).toHaveLength(1);
+    expect(minne.betalningar[0]).toMatchObject({ id: "b1", arendeId: null, kortId: a.kortId, belopp: 900 });
+  });
+  it("nekar en återbetalning utan orsak", async () => {
+    const l = minnesLagring(tomtMinne());
+    const utanOrsak = betalning({ id: "r1", typ: "aterbetalning", stripeId: null, status: "vantar", orsak: null });
+    await expect(l.laggTillBetalning(utanOrsak)).rejects.toThrow("Återbetalning saknar orsak");
+    expect(await l.betalningar(exempelArende().id)).toEqual([]);
   });
   it("aktiva ärenden: öppna, väntar på betalning, och betalda som inte är klara", async () => {
     const l = minnesLagring(tomtMinne());
@@ -183,11 +193,17 @@ describe("supabaseLagring", () => {
     expect(anrop[0].url).toBe("https://p.supabase.co/rest/v1/halvhyra_betalning?typ=eq.aterbetalning&status=eq.misslyckad&select=*&order=skapad.asc");
     expect(anrop[1]).toMatchObject({ url: "https://p.supabase.co/rest/v1/halvhyra_betalning?id=eq.r1", method: "PATCH", body: { status: "klar", stripe_id: "re_1" } });
   });
-  it("tar med återbetalningar som fastnat som väntande före en viss tid", async () => {
+  it("tar med återbetalningar som fastnat som väntande före en viss tid, med tidsvärdet citerat", async () => {
     const { anrop, l } = falsk([]);
-    await l.misslyckadeAterbetalningar("2026-12-01T10:00:00.000Z");
-    expect(decodeURIComponent(anrop[0].url)).toBe(
-      "https://p.supabase.co/rest/v1/halvhyra_betalning?typ=eq.aterbetalning&or=(status.eq.misslyckad,and(status.eq.vantar,uppdaterad.lt.2026-12-01T10:00:00.000Z))&select=*&order=skapad.asc",
+    await l.misslyckadeAterbetalningar("2026-12-01T10:00:00+01:00");
+    // Rå url: tidsvärdet står inom %22 (citattecken) och kolon och plus är kodade, så att PostgREST läser det som ett värde.
+    expect(anrop[0].url).toBe(
+      "https://p.supabase.co/rest/v1/halvhyra_betalning?typ=eq.aterbetalning&or=(status.eq.misslyckad,and(status.eq.vantar,uppdaterad.lt.%222026-12-01T10%3A00%3A00%2B01%3A00%22))&select=*&order=skapad.asc",
     );
+  });
+  it("nekar en gräns som inte är ett datum, utan att fråga databasen", async () => {
+    const { anrop, l } = falsk([]);
+    await expect(l.misslyckadeAterbetalningar("inte-ett-datum")).rejects.toThrow();
+    expect(anrop).toHaveLength(0);
   });
 });

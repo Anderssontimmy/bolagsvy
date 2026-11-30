@@ -70,6 +70,10 @@ export interface ArendeLagring {
   bilagor(arendeId: string): Promise<Bilaga[]>;
   /** "dubblett" när en rad med samma Stripe-id redan finns. */
   laggTillBetalning(b: Betalningsrad): Promise<"ny" | "dubblett">;
+  /**
+   * Den som anropar ska alltid sätta `uppdaterad` i ändringen. Fältet styr kontrollen av fastnade rader
+   * (misslyckadeAterbetalningar) och ingår i nyckeln som gör nya återbetalningsförsök säkra mot dubbletter.
+   */
   uppdateraBetalning(id: string, andring: Partial<Betalningsrad>): Promise<void>;
   betalningar(arendeId: string): Promise<Betalningsrad[]>;
   /**
@@ -162,6 +166,8 @@ export function minnesLagring(minne: Minne = (globalt.__arendeMinne ??= tomtMinn
       return [...minne.arenden.values()].filter((a) => a.status === "vantar_bekraftelse" && a.bekraftaGiltigTill < nu);
     },
     async laggTillBetalning(b) {
+      // Samma regel som databasens check-regel halvhyra_betalning_aterbetalning_orsak. Utan orsak slipper raden förbi dubblettskyddet.
+      if (b.typ === "aterbetalning" && b.orsak === null) throw new Error("Återbetalning saknar orsak");
       if (b.stripeId && minne.betalningar.some((x) => x.stripeId === b.stripeId)) return "dubblett";
       if (minne.betalningar.some((x) => arSammaAterbetalning(x, b))) return "dubblett";
       minne.betalningar.push({ ...b });
@@ -273,12 +279,16 @@ export function supabaseLagring(url: string, nyckel: string, fetchFn: typeof fet
       await anrop(`/halvhyra_betalning?id=eq.${id(radId)}`, { method: "PATCH", body: tillRad(andring), prefer: "return=minimal" });
     },
     betalningar: (arendeId) => rader<Betalningsrad>(`/halvhyra_betalning?arende_id=eq.${id(arendeId)}&select=*&order=skapad.asc`),
-    misslyckadeAterbetalningar: (fastnadeFore) =>
-      rader<Betalningsrad>(
-        fastnadeFore === undefined
-          ? "/halvhyra_betalning?typ=eq.aterbetalning&status=eq.misslyckad&select=*&order=skapad.asc"
-          : `/halvhyra_betalning?typ=eq.aterbetalning&or=(status.eq.misslyckad,and(status.eq.vantar,uppdaterad.lt.${id(fastnadeFore)}))&select=*&order=skapad.asc`,
-      ),
+    async misslyckadeAterbetalningar(fastnadeFore) {
+      if (fastnadeFore === undefined) {
+        return rader<Betalningsrad>("/halvhyra_betalning?typ=eq.aterbetalning&status=eq.misslyckad&select=*&order=skapad.asc");
+      }
+      if (Number.isNaN(Date.parse(fastnadeFore))) throw new Error("Ogiltig tid för fastnade återbetalningar");
+      // Värdet står inom citattecken (%22) så att kolon och plus i tiden inte tolkas som PostgREST-syntax.
+      return rader<Betalningsrad>(
+        `/halvhyra_betalning?typ=eq.aterbetalning&or=(status.eq.misslyckad,and(status.eq.vantar,uppdaterad.lt.%22${id(fastnadeFore)}%22))&select=*&order=skapad.asc`,
+      );
+    },
     async radera(arendeId) {
       await anrop(`/halvhyra_arende?id=eq.${id(arendeId)}`, { method: "DELETE", prefer: "return=minimal" });
     },
