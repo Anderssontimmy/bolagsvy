@@ -84,7 +84,7 @@ Flödet:
    Granska snabbt: nedsättningen räknas först från dagen hyresvärden får anmälan.
 3. Hyresvärdens svar kommer till `/api/inkommande` (Resend-webhook). Bara mejl från hyresvärdens adress eller domän
    sammanfattas av AI och skickas vidare till kunden. Allt syns på kundens ärendesida (`/arende#…`).
-4. `/api/cron/dagligen` (Vercel Cron 08.00/09.00 svensk tid) skickar påminnelse 1 och 2 efter 7 och 14 dagar utan
+4. `/api/cron/dagligen` (Cloudflare Cron 08.00/09.00 svensk tid, se `worker.ts`) skickar påminnelse 1 och 2 efter 7 och 14 dagar utan
    svar, berättar om nästa steg efter 21 dagar, frågar kunden om bristen är åtgärdad dag 14 och 30 och raderar
    obekräftade ärenden.
 5. Kunden kan svara hyresvärden och markera bristen som åtgärdad på ärendesidan.
@@ -131,15 +131,19 @@ alter table public.vantelista enable row level security;
 Samma e-postadress sparas bara en gång. API:et svarar likadant båda gångerna, så det avslöjar inte vilka adresser som
 redan finns.
 
-## Driftsätt på Vercel
+## Driftsätt på Cloudflare
 
-1. Skapa ett konto på vercel.com och välj **Add New → Project**. Importera GitHub-repot.
-2. Sätt **Root Directory** till `bristkollen`. Vercel känner igen Next.js och väljer `npm run build` själv.
-3. Lägg in miljövariablerna ovan under *Settings → Environment Variables* (Production).
-4. Klicka **Deploy**.
-5. Lägg till domänen under *Settings → Domains* och följ instruktionerna för DNS.
+Sajten körs som Cloudflare Worker (`halvhyra`) via [@opennextjs/cloudflare](https://opennext.js.org/cloudflare).
+`wrangler.jsonc` innehåller domänerna halvhyra.se och www, det dagliga jobbet kl. 07.00 UTC och värdena som inte är
+hemliga.
 
-`vercel.json` lägger serverfunktionerna i Stockholm (`arn1`), nära databasen i EU.
+1. Logga in: `npx wrangler login`.
+2. Lägg in de hemliga värdena en gång med `npx wrangler secret put <NAMN>`: `SUPABASE_SECRET_KEY`, `LANK_HEMLIGHET`,
+   `CRON_SECRET`, `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET` och `GRANSKARE_EPOST`.
+3. Bygg och driftsätt: `npm run cf:deploy`.
+
+Testa Cloudflare-bygget lokalt med `npm run e2e:cf` (samma webbläsartester, men i workerd som i drift). Next.js-
+inställningen `cacheComponents` är avstängd eftersom adaptern inte stöder den än.
 
 ## Innan lansering
 
@@ -148,7 +152,7 @@ redan finns.
 - [ ] Fyll i vem som driver tjänsten och är personuppgiftsansvarig (`[… – fylls i före lansering]` i
       `src/content/sidor/*.mdx`).
 - [ ] Kontaktadressen i `src/config/brand.ts` tar emot mejl.
-- [ ] Supabase-tabellerna finns, och miljövariablerna är satta i Vercel.
+- [ ] Supabase-tabellerna finns, och de hemliga värdena är satta i Cloudflare.
 - [ ] För anmälan till hyresvärden: domänen är verifierad i Resend, `RESEND_API_KEY` och `UTSKICK_FRAN` är satta, och
       texten på väntelistan ("Snart kan du anmäla …") är uppdaterad.
 - [ ] Byt `integritetVersion` i `src/config/brand.ts` när policyn ändras.

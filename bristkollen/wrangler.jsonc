@@ -17,8 +17,14 @@
     "SVAR_DOMAN": "halvhyra.se",
     "UTSKICK_FRAN": "Halvhyra.se <anmalan@halvhyra.se>"
   },
-  // Dagligt jobb (se worker.ts): påminnelser, frågor till kunden och städning.
-  // Tomt tills domänen pekar hit och Vercels jobb är avstängt – annars körs jobbet två gånger. Sedan: ["0 7 * * *"].
-  "triggers": { "crons": [] },
+  // halvhyra.se och www (www skickas vidare till halvhyra.se i worker.ts). Ingen workers.dev-adress.
+  "routes": [
+    { "pattern": "halvhyra.se", "custom_domain": true },
+    { "pattern": "www.halvhyra.se", "custom_domain": true }
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  // Dagligt jobb kl. 07.00 UTC (se worker.ts): påminnelser, frågor till kunden och städning.
+  "triggers": { "crons": ["0 7 * * *"] },
   "observability": { "enabled": true }
 }

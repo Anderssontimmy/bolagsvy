@@ -93,7 +93,7 @@ Fil: `src/content/sidor/integritet.mdx`. Samtyckestexten finns i `src/components
 - [ ] Personuppgiftsansvarig (fylls i).
 - [ ] Rättsliga grunder: samtycke för väntelistan, berättigat intresse för statistik och spamskydd.
 - [ ] Lagringstid: förslaget är högst 24 månader.
-- [ ] Vercel som amerikanskt företag: överföring till USA och vilka skyddsåtgärder som gäller.
+- [ ] Cloudflare (driver webbplatsen sedan 2026-11-30, tidigare Vercel) som amerikanskt företag: överföring till USA och vilka skyddsåtgärder som gäller.
 - [ ] Beskrivningen av Plausible (inga kakor, inga sparade IP-adresser) och av IP-adressen i spamskyddet (cirka 10
       minuter i arbetsminnet, aldrig i databasen).
 - [ ] Postnummer och bristtyp: är det rätt att se dem som personuppgifter tillsammans med e-posten? Det har vi utgått
