@@ -1,0 +1,123 @@
+import { describe, expect, it } from "vitest";
+import { exempelArende } from "@/lib/arende/testdata";
+import { kronor, kronorSpann } from "@/lib/format";
+import {
+  kvittoText,
+  mejlAterbetalning,
+  mejlAterbetalningMisslyckades,
+  mejlAtgardadBetald,
+  mejlBetalningPaminnelse,
+  mejlBetalningslank,
+  mejlGranskareKrav,
+  mejlGranskareVarning,
+  mejlKravSkickat,
+  mejlObetaldStangd,
+  mejlUtfallJa,
+  mejlUtfallNej,
+} from "./mejl";
+
+const LANK = "https://halvhyra.se/arende#abc";
+const BETALA = "https://halvhyra.se/betala#xyz";
+const a = exempelArende({
+  status: "atgardad",
+  pris: 900,
+  prisSatt: "2026-12-01",
+  betalaSenast: "2026-12-15",
+  betald: "2026-12-02T10:00:00.000Z",
+  atgardad: "2026-12-31",
+  kravStatus: "skickat",
+  kravFran: "2026-12-01",
+  kravTill: "2026-12-31",
+  kravMin: 900,
+  kravMax: 3150,
+  kravBelopp: 3150,
+  kravSkickad: "2027-01-03",
+  garantiSlut: "2027-03-04",
+  utfallBelopp: 600,
+});
+
+describe("mejl till kunden om betalning", () => {
+  const alla = [
+    mejlBetalningslank(a, LANK, BETALA),
+    mejlBetalningPaminnelse(a, LANK, BETALA),
+    mejlObetaldStangd(a, LANK),
+    mejlAtgardadBetald(a, LANK),
+    mejlKravSkickat(a, LANK),
+    mejlUtfallJa(a, LANK),
+    mejlUtfallNej(a, LANK),
+    mejlAterbetalning(a, 300, "mellanskillnad", LANK),
+  ];
+  it("har hälsning, ämne och länk till ärendesidan", () => {
+    for (const m of alla) {
+      expect(m.text.startsWith("Hej Anna Andersson!")).toBe(true);
+      expect(m.amne.length).toBeGreaterThan(5);
+      expect(m.text).toContain(LANK);
+    }
+  });
+  it("lovar aldrig ett visst utfall och råder aldrig att hålla inne hyran", () => {
+    for (const m of alla) {
+      expect(m.text).not.toMatch(/garanterar|vi lovar|du får sänkt hyra/i);
+      expect(m.text).not.toMatch(/håll inne hyran|hålla inne hyran/i);
+    }
+  });
+  it("betalningslänken har pris utan moms, vad som ingår, garantin och sista dag", () => {
+    const m = mejlBetalningslank(a, LANK, BETALA);
+    expect(m.amne).toBe("Din anmälan är granskad – pris 900 kr");
+    for (const del of [BETALA, "900 kr", "Ingen moms tillkommer.", "uppskattning", "60 dagar", "mellanskillnaden", "15 december 2026", "Håll aldrig inne hyran"]) {
+      expect(m.text).toContain(del);
+    }
+  });
+  it("påminnelsen har länken och sista dag", () => {
+    const m = mejlBetalningPaminnelse(a, LANK, BETALA);
+    expect(m.text).toContain(BETALA);
+    expect(m.amne).toContain("15 december 2026");
+  });
+  it("kravet: belopp, period och garantins sista dag", () => {
+    const m = mejlKravSkickat(a, LANK);
+    for (const del of [kronor(3150), "1 december 2026", "31 december 2026", "4 mars 2027"]) expect(m.text).toContain(del);
+  });
+  it("nej nämner hyresnämnden och återbetalningen", () => {
+    expect(mejlUtfallNej(a, LANK).text).toMatch(/hyresnämnden/);
+    expect(mejlUtfallNej(a, LANK).text).toMatch(/betalar vi tillbaka hela beloppet/);
+  });
+  it("återbetalningen förklarar orsaken", () => {
+    expect(mejlAterbetalning(a, 300, "mellanskillnad", LANK).text).toContain("mellanskillnaden, 300 kr");
+    expect(mejlAterbetalning(a, 900, "utgatt", LANK).text).toContain("inom 60 dagar");
+    expect(mejlAterbetalning(a, 900, "dubbel", LANK).text).toContain("två gånger");
+    expect(mejlAterbetalning(a, 900, "nej", LANK).amne).toBe("Vi betalar tillbaka 900 kr");
+  });
+});
+
+describe("kvitto", () => {
+  it("har belopp, ingen moms, ärende och säljare", () => {
+    const k = kvittoText(a, { namn: "TK innovations", adress: "Eskilstuna" });
+    for (const del of ["Kvitto", "900 kr", "Ingen moms tillkommer.", "abcde23456", "TK innovations, Eskilstuna"]) expect(k).toContain(del);
+  });
+  it("utan säljaruppgifter står ingen säljarrad", () => {
+    expect(kvittoText(a, null)).not.toContain("Säljare");
+  });
+});
+
+describe("mejl till ägaren", () => {
+  it("kravet att granska har period, spann och länk", () => {
+    const vantar = exempelArende({ ...a, kravStatus: "vantar_granskning" });
+    const m = mejlGranskareKrav(vantar, "https://halvhyra.se/granska#g");
+    for (const del of ["Ingenting har skickats", "1 december 2026", "31 december 2026", kronorSpann({ min: 900, max: 3150 }), "https://halvhyra.se/granska#g"]) {
+      expect(m.text).toContain(del);
+    }
+  });
+  it("utan spann står högsta tillåtna belopp", () => {
+    const m = mejlGranskareKrav({ ...a, kravMin: null, kravMax: null, manadshyra: 9000 }, "x");
+    expect(m.text).toContain(`högst ${kronor(9000)}`);
+  });
+  it("varningen nämner sista dagen och beloppet som betalas tillbaka", () => {
+    const m = mejlGranskareVarning(a, "x");
+    expect(m.text).toContain("4 mars 2027");
+    expect(m.text).toContain("900 kr");
+  });
+  it("misslyckad återbetalning nämner belopp och ärende", () => {
+    const m = mejlAterbetalningMisslyckades(a, 300, "x");
+    expect(m.text).toContain("300 kr");
+    expect(m.amne).toContain("abcde23456");
+  });
+});

@@ -5,6 +5,7 @@ import { RESERV_TOLKNING, type Tolkning } from "@/lib/ai/typer";
 import { datumText, kronorSpann, procentSpann, tidText } from "@/lib/format";
 import { raknaUt } from "@/lib/kalkylator";
 import type { Mejltext } from "./brev";
+import { ARTIKEL, HYRAN, avslut, hej } from "./mejldelar";
 import type { Arende, KundMejl } from "./status";
 
 type K = Pick<
@@ -20,11 +21,6 @@ type K = Pick<
   | "manadshyra"
   | "avvisadOrsak"
 >;
-
-const HYRAN = "Betala hyran som vanligt. Håll aldrig inne hyran – då riskerar du att förlora lägenheten.";
-const avslut = (lank: string) => `Följ ditt ärende här:\n${lank}\n\nVänliga hälsningar\n${brand.namn}`;
-const hej = (a: K) => `Hej ${a.kundNamn}!`;
-const ARTIKEL = `${brand.url}/artiklar/sa-anmaler-du-en-brist`;
 
 function mejlGranskas(a: K, lank: string): Mejltext {
   return {
