@@ -3,10 +3,21 @@ import { POST as bekrafta } from "@/app/api/arende/bekrafta/route";
 import { POST as granska } from "@/app/api/arende/granska/route";
 import { POST as skapa } from "@/app/api/arende/route";
 import { POST as sida } from "@/app/api/arende/sida/route";
-import { ANMALAN } from "@/lib/arende/testdata";
+import { brand } from "@/config/brand";
+import type { Arende } from "@/lib/arende/status";
+import { ANMALAN, exempelArende, testBetalning, testTjanster } from "@/lib/arende/testdata";
+import { betalaToken, granskaToken, sidaToken, type Tjanster } from "@/lib/arende/tjanst";
 import { UPPDRAG_MED_KRAV_VERSION } from "@/lib/arende/validering";
+import type { StripeAnrop } from "@/lib/betalning/stripe";
 import { POST as betala } from "./route";
 import { POST as simulera } from "./simulera/route";
+
+// Vanligtvis används de riktiga tjänsterna (testläge). De skarpa grenarna provas med överstyr.tjanster satt.
+const overstyr = vi.hoisted(() => ({ tjanster: null as Tjanster | null }));
+vi.mock("@/lib/arende/tjanst", async (importOriginal) => {
+  const riktig = await importOriginal<typeof import("@/lib/arende/tjanst")>();
+  return { ...riktig, hamtaTjanster: (...args: Parameters<typeof riktig.hamtaTjanster>) => overstyr.tjanster ?? riktig.hamtaTjanster(...args) };
+});
 
 let ip = 0;
 const nastaIp = () => `10.7.${Math.floor(++ip / 250)}.${ip % 250}`;
@@ -29,9 +40,14 @@ async function vantarBetalning() {
   return { g, sid, b: (vy.betalaLank as string).split("#")[1] };
 }
 
+const RUTA = "Kryssa i rutan om att vi får skicka anmälan direkt.";
+const meddelande = async (svar: Response) => ((await svar.json()) as { meddelande: string }).meddelande;
+
 afterEach(() => {
+  overstyr.tjanster = null;
   vi.useRealTimers();
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 describe("betalningssidan", () => {
@@ -48,9 +64,15 @@ describe("betalningssidan", () => {
   });
   it("kräver rutan, och testläget använder simuleringen i stället för Stripe", async () => {
     const { b } = await vantarBetalning();
-    expect((await json(betala, { token: b, handling: "betala" })).status).toBe(400);
-    expect((await json(betala, { token: b, handling: "betala", direkt: true })).status).toBe(400);
-    expect((await json(simulera, { token: b })).status).toBe(400);
+    const utanRuta = await json(betala, { token: b, handling: "betala" });
+    expect(utanRuta.status).toBe(400);
+    expect(await meddelande(utanRuta)).toBe(RUTA);
+    const medRuta = await json(betala, { token: b, handling: "betala", direkt: true });
+    expect(medRuta.status).toBe(400);
+    expect(await meddelande(medRuta)).toBe("I testläget används knappen Simulera betalning.");
+    const simuleraUtanRuta = await json(simulera, { token: b });
+    expect(simuleraUtanRuta.status).toBe(400);
+    expect(await meddelande(simuleraUtanRuta)).toBe(RUTA);
   });
   it("simulerad betalning skickar anmälan, och sedan går det inte att betala igen", async () => {
     const { b, sid } = await vantarBetalning();
@@ -120,5 +142,119 @@ describe("betalningssidan", () => {
       ["betalning", 900, null],
       ["aterbetalning", 900, "manuell"],
     ]);
+  });
+});
+
+/** Skarpt läge med låtsas-Stripe som loggar anropen, och ett ärende i minnet som väntar på betalning. */
+async function skarpt(over: Partial<Arende> = {}, felPa?: (a: StripeAnrop) => boolean) {
+  const logg: StripeAnrop[] = [];
+  const t = testTjanster({ betalning: testBetalning(logg, felPa) });
+  const a = exempelArende({ status: "vantar_betalning", pris: 900, prisSatt: "2026-12-01", betalaSenast: "2099-12-31", ...over });
+  await t.lagring.skapa(a);
+  overstyr.tjanster = t;
+  return { t, a, logg, token: betalaToken(a.kortId, t.lankHemlighet) };
+}
+
+describe("betalningssidan med Stripe (skarpt läge)", () => {
+  it("startar Checkout med priset från databasen, även om webbläsaren skickar ett annat belopp", async () => {
+    const { a, logg, token } = await skarpt();
+    const svar = await json(betala, { token, handling: "betala", direkt: true, belopp: 1, pris: 1 });
+    expect(svar.status).toBe(200);
+    expect(await svar.json()).toEqual({ url: "https://checkout.stripe.com/c/pay/cs_test_1" });
+    expect(logg).toEqual([
+      {
+        typ: "session",
+        in_: {
+          arendeId: a.id,
+          kortId: a.kortId,
+          belopp: 900,
+          epost: a.kundEpost,
+          lyckadUrl: `${brand.url}/betala?betald=1#${token}`,
+          avbrytUrl: `${brand.url}/betala#${token}`,
+        },
+      },
+    ]);
+  });
+  it("lyckadUrl byggs av den kanoniska betalningstoken, inte av det webbläsaren skickade", async () => {
+    const { logg, token } = await skarpt();
+    // Allt efter signaturen ignoreras av tokenläsaren, men får inte följa med in i Stripes återvändsadress.
+    const svar = await json(betala, { token: `${token}.ignorerat`, handling: "betala", direkt: true });
+    expect(svar.status).toBe(200);
+    expect(logg).toHaveLength(1);
+    expect(logg[0].typ === "session" && logg[0].in_.lyckadUrl).toBe(`${brand.url}/betala?betald=1#${token}`);
+  });
+  it("svarar 502 med ett lugnt meddelande när Stripe misslyckas, och loggar felet", async () => {
+    const fellogg = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { logg, token } = await skarpt({}, (anrop) => anrop.typ === "session");
+    const svar = await json(betala, { token, handling: "betala", direkt: true });
+    expect(svar.status).toBe(502);
+    expect(await meddelande(svar)).toBe("Betalningen kunde inte startas just nu. Försök igen om en stund.");
+    expect(logg).toEqual([]);
+    expect(fellogg).toHaveBeenCalledTimes(1);
+  });
+  it("startar inte Stripe utan ikryssad ruta", async () => {
+    const { logg, token } = await skarpt();
+    for (const direkt of [undefined, false, "true", 1]) {
+      const svar = await json(betala, { token, handling: "betala", direkt });
+      expect(svar.status).toBe(400);
+      expect(await meddelande(svar)).toBe(RUTA);
+    }
+    expect(logg).toEqual([]);
+  });
+  it("startar inte Stripe för ett ärende som redan är betalt", async () => {
+    const { logg, token } = await skarpt({ status: "skickad", betald: "2026-12-01T12:00:00.000Z" });
+    const svar = await json(betala, { token, handling: "betala", direkt: true });
+    expect(svar.status).toBe(409);
+    expect(await meddelande(svar)).toBe("Ärendet är redan betalt.");
+    expect(logg).toEqual([]);
+  });
+  it.each([
+    ["sista betalningsdag har passerat", { betalaSenast: "2020-01-01" }],
+    ["ärendet är avbrutet", { status: "avbruten" as const }],
+  ])("startar inte Stripe när %s", async (_namn, over) => {
+    const { logg, token } = await skarpt(over);
+    const svar = await json(betala, { token, handling: "betala", direkt: true });
+    expect(svar.status).toBe(410);
+    expect(await meddelande(svar)).toBe("Länken har gått ut och ärendet är stängt.");
+    expect(logg).toEqual([]);
+  });
+  it("sid- och granskningstoken startar ingen betalning", async () => {
+    const { a, t, logg } = await skarpt();
+    for (const token of [granskaToken(a.kortId, t.lankHemlighet), sidaToken(a.kortId, t.lankHemlighet)]) {
+      expect((await json(betala, { token, handling: "betala", direkt: true })).status).toBe(404);
+    }
+    expect(logg).toEqual([]);
+  });
+  it("svarar 503 när betalning är av, i alla lägen", async () => {
+    for (const tjanster of [testTjanster({ betalning: null }), testTjanster({ lage: "test", betalning: null }), { lage: "av" as const }]) {
+      overstyr.tjanster = tjanster;
+      const svar = await json(betala, { token: "abcde23456.x" });
+      expect(svar.status).toBe(503);
+      expect(await meddelande(svar)).toBe("Den här tjänsten är inte igång än.");
+    }
+  });
+});
+
+describe("simulerad betalning är bara till för testläget", () => {
+  it("finns inte i skarpt läge, och ingenting registreras", async () => {
+    const { a, t, token } = await skarpt();
+    const svar = await json(simulera, { token, direkt: true });
+    expect(svar.status).toBe(404);
+    expect(await t.lagring.betalningar(a.id)).toEqual([]);
+    expect((await t.lagring.hamtaViaId(a.id))?.betald).toBeFalsy();
+  });
+  it("finns inte i testläge när betalning är av, och ingenting registreras", async () => {
+    const t = testTjanster({ lage: "test", betalning: null });
+    const a = exempelArende({ status: "vantar_betalning", pris: 900, prisSatt: "2026-12-01", betalaSenast: "2099-12-31" });
+    await t.lagring.skapa(a);
+    overstyr.tjanster = t;
+    const svar = await json(simulera, { token: betalaToken(a.kortId, t.lankHemlighet), direkt: true });
+    expect(svar.status).toBe(404);
+    expect(await t.lagring.betalningar(a.id)).toEqual([]);
+    expect((await t.lagring.hamtaViaId(a.id))?.betald).toBeFalsy();
+  });
+  it("finns inte när tjänsten är avstängd", async () => {
+    overstyr.tjanster = { lage: "av" };
+    expect((await json(simulera, { token: "abcde23456.x", direkt: true })).status).toBe(404);
   });
 });

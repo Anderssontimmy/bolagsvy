@@ -4,7 +4,7 @@
  */
 import { avstangd, basAdress, fel, forManga, ipFran, lasJson, olasligt } from "@/lib/arende/http";
 import { betalaLank, sidaLank } from "@/lib/arende/motor";
-import { hamtaTjanster, idagSverige, lasBetalaToken } from "@/lib/arende/tjanst";
+import { betalaToken, hamtaTjanster, idagSverige, lasBetalaToken } from "@/lib/arende/tjanst";
 import { kanBetala } from "@/lib/betalning/betalning";
 import { prisforslag } from "@/lib/betalning/pris";
 import { skapaBegransare } from "@/lib/vantelista/begransning";
@@ -34,7 +34,7 @@ export async function POST(request: Request) {
         kortId: a.kortId,
         belopp: a.pris as number,
         epost: a.kundEpost,
-        lyckadUrl: `${bas}/betala?betald=1#${body.token}`,
+        lyckadUrl: `${bas}/betala?betald=1#${betalaToken(a.kortId, t.lankHemlighet)}`,
         avbrytUrl: betalaLank(t, a, bas),
       });
       return Response.json({ url: session.url });

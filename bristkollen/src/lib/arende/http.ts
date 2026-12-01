@@ -2,7 +2,12 @@
 import { brand } from "@/config/brand";
 import type { AktivaTjanster } from "./tjanst";
 
-export const ipFran = (r: Request) => r.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "okand";
+/**
+ * Klientens adress för begränsningen av antal försök. cf-connecting-ip sätts av Cloudflare och kan inte styras av
+ * klienten, så den går först. x-forwarded-for kan klienten skriva själv, så den är bara reserv (lokalt och i tester).
+ */
+export const ipFran = (r: Request) =>
+  r.headers.get("cf-connecting-ip")?.trim() || r.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "okand";
 
 export const fel = (meddelande: string, status: number, extra: Record<string, unknown> = {}) =>
   Response.json({ ok: false, meddelande, ...extra }, { status });
