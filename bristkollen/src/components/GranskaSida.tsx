@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { knappPrimar, knappSekundar } from "@/components/knappar";
 import { BRISTTYPER } from "@/data/procentsatser";
+import { valideraBelopp } from "@/lib/arende/validering";
 import { datumText, kronor, kronorSpann, tidText } from "@/lib/format";
 
 type Status =
@@ -64,10 +65,12 @@ type Vy = {
   utfallDatum: string | null;
   betalningar: Betalningsrad[];
 };
-type Arbete = "" | "godkann" | "avvisa" | "pris" | "krav" | "utfall" | "allt";
+type Arbete = "" | "godkann" | "avvisa" | "pris" | "krav" | "utfall_ja" | "utfall_nej" | "allt";
+type Bekrafta = "" | "ja" | "nej" | "allt";
 
 const inmatning = "block w-full rounded-xl border border-linje bg-yta px-4 py-3 text-lg text-black focus:border-primar";
-const lankKnapp = "min-h-11 font-medium text-primar underline";
+const lankKnapp = "min-h-11 font-medium text-primar underline disabled:opacity-70";
+const sekundar = `${knappSekundar} disabled:opacity-70`;
 const ORSAK: Record<string, string> = {
   nej: "hyresvärden sa nej",
   utgatt: "garantin gick ut",
@@ -90,7 +93,7 @@ async function anrop(body: Record<string, unknown>) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ token: lasToken(), ...body }),
   });
-  return { ok: svar.ok, json: await svar.json().catch(() => ({})) };
+  return { ok: svar.ok, status: svar.status, json: await svar.json().catch(() => ({})) };
 }
 
 function statusRubrik(vy: Vy): string {
@@ -106,7 +109,7 @@ function statusRubrik(vy: Vy): string {
     case "obetald":
       return "Stängt – kunden betalade inte";
     case "avbruten":
-      return "Avbrutet – pengarna är återbetalade";
+      return "Avbrutet – pengarna betalas tillbaka";
     default:
       return `Skickat till hyresvärden${vy.skickad ? ` ${tidText(vy.skickad)}` : ""}`;
   }
@@ -124,18 +127,31 @@ export function GranskaSida() {
   const [vy, setVy] = useState<Vy | null>(null);
   const [laddar, setLaddar] = useState(true);
   const [fel, setFel] = useState("");
+  // Räknas upp vid varje fel så att fokus flyttas till felet även när texten är densamma som förra gången.
+  const [felNr, setFelNr] = useState(0);
+  const [sparat, setSparat] = useState("");
+  const [sparatNr, setSparatNr] = useState(0);
   const [visaAvvisa, setVisaAvvisa] = useState(false);
   const [orsak, setOrsak] = useState("");
   const [arbetar, setArbetar] = useState<Arbete>("");
   const [pris, setPris] = useState("");
   const [kravBelopp, setKravBelopp] = useState("");
   const [utfallBelopp, setUtfallBelopp] = useState("");
-  const [bekrafta, setBekrafta] = useState<"" | "nej" | "allt">("");
+  const [bekrafta, setBekrafta] = useState<Bekrafta>("");
+  const felRef = useRef<HTMLParagraphElement>(null);
+  const sparatRef = useRef<HTMLParagraphElement>(null);
+  // Knapparna som får fokus har id "<steg>-trigger" (öppnar ett bekräftelsesteg) och "<steg>-bekrafta" (bekräftar det).
+  const atergaTill = useRef<string | null>(null);
 
   function visa(json: Vy) {
     setVy(json);
     setPris(String(json.prisforslag.pris));
     setKravBelopp(json.kravGranser ? String(json.kravGranser.max) : "");
+  }
+
+  function visaFel(meddelande: string) {
+    setFel(meddelande);
+    setFelNr((n) => n + 1);
   }
 
   useEffect(() => {
@@ -146,10 +162,15 @@ export function GranskaSida() {
         setLaddar(false);
         return;
       }
-      const { ok, json } = await anrop({});
-      if (avbruten) return;
-      if (ok) visa(json);
-      else setFel(json.meddelande ?? "Ärendet hittades inte.");
+      try {
+        const { ok, json } = await anrop({});
+        if (avbruten) return;
+        if (ok) visa(json);
+        else setFel(json.meddelande ?? "Ärendet hittades inte.");
+      } catch {
+        if (avbruten) return;
+        setFel("Vi fick ingen kontakt med servern. Ladda om sidan.");
+      }
       setLaddar(false);
     })();
     return () => {
@@ -157,20 +178,75 @@ export function GranskaSida() {
     };
   }, []);
 
+  // Felet får fokus när det dyker upp, så att det syns och läses upp.
+  useEffect(() => {
+    if (felNr > 0) felRef.current?.focus();
+  }, [felNr]);
+
+  // Ett bekräftelsesteg som öppnas flyttar fokus till sin bekräftaknapp. Avbryt lämnar fokus på knappen som öppnade steget.
+  useEffect(() => {
+    if (bekrafta) document.getElementById(`${bekrafta}-bekrafta`)?.focus();
+    else if (atergaTill.current) {
+      document.getElementById(atergaTill.current)?.focus();
+      atergaTill.current = null;
+    }
+  }, [bekrafta]);
+
+  // Efter en lyckad åtgärd kan knappen som hade fokus ha försvunnit. Då flyttas fokus till statusmeddelandet.
+  useEffect(() => {
+    if (sparatNr > 0 && (!document.activeElement || document.activeElement === document.body)) sparatRef.current?.focus();
+  }, [sparatNr]);
+
+  /** Hämtar ärendet igen när servern säger att det har ändrats (409/410). Meddelandet som visas står kvar. */
+  async function laddaOm() {
+    try {
+      const ny = await anrop({});
+      if (ny.ok) {
+        visa(ny.json);
+        setBekrafta("");
+      }
+    } catch {
+      // Behåll det som redan visas.
+    }
+  }
+
   async function utfor(arbete: Arbete, body: Record<string, unknown>) {
     setArbetar(arbete);
     setFel("");
+    setSparat("");
     try {
-      const { ok, json } = await anrop(body);
+      const { ok, status, json } = await anrop(body);
       if (ok) {
         visa(json);
         setBekrafta("");
-      } else setFel(json.meddelande ?? "Något gick fel. Försök igen.");
+        setSparat("Sparat.");
+        setSparatNr((n) => n + 1);
+      } else {
+        visaFel(json.meddelande ?? "Något gick fel. Försök igen.");
+        if (status === 409 || status === 410) await laddaOm();
+      }
     } catch {
-      setFel("Vi fick ingen kontakt med servern. Försök igen.");
+      visaFel("Vi fick ingen kontakt med servern. Försök igen.");
     } finally {
       setArbetar("");
     }
+  }
+
+  function avbryt() {
+    atergaTill.current = `${bekrafta}-trigger`;
+    setBekrafta("");
+  }
+
+  /** Första tryckningen på "Hyresvärden sa ja": kontrollera beloppet som servern gör och visa vad det innebär. */
+  function oppnaJa(e: FormEvent) {
+    e.preventDefault();
+    const v = valideraBelopp(utfallBelopp, 1, 1_000_000, "Beloppet");
+    if (!v.ok) {
+      visaFel(v.fel);
+      return;
+    }
+    setFel("");
+    setBekrafta("ja");
   }
 
   const skicka = (arbete: Arbete, body: Record<string, unknown>) => (e: FormEvent) => {
@@ -193,6 +269,13 @@ export function GranskaSida() {
   const betaltOppet = vy.betald !== null && vy.status !== "avbruten";
   const kvar = kvarAttAterbetala(vy.betalningar);
   const forKortPeriod = vy.kravGranser !== null && vy.kravGranser.max < vy.kravGranser.min;
+  // Vad "Hyresvärden sa ja" innebär för kunden: mellanskillnaden mot priset betalas tillbaka.
+  const jaBelopp = bekrafta === "ja" ? valideraBelopp(utfallBelopp, 1, 1_000_000, "Beloppet") : null;
+  const jaText = !jaBelopp?.ok
+    ? ""
+    : jaBelopp.belopp < (vy.pris ?? 0)
+      ? `Kunden får tillbaka ${kronor((vy.pris ?? 0) - jaBelopp.belopp)} (mellanskillnaden).`
+      : "Ingen återbetalning – garantin upphör.";
 
   return (
     <div className="space-y-6">
@@ -261,10 +344,15 @@ export function GranskaSida() {
       </section>
 
       {fel && (
-        <p className="rounded-xl border-2 border-glod bg-glod-ljus p-3 font-semibold" role="alert">
+        <p ref={felRef} tabIndex={-1} className="rounded-xl border-2 border-glod bg-glod-ljus p-3 font-semibold" role="alert">
           {fel}
         </p>
       )}
+
+      {/* Finns alltid i sidan, tom till en början, så att skärmläsare läser upp meddelandet när det fylls i. */}
+      <p ref={sparatRef} tabIndex={-1} role="status" className={sparat ? "rounded-xl bg-frost p-3 font-semibold" : undefined}>
+        {sparat}
+      </p>
 
       {vantar && !vy.betalningPa && vy.uppdragMedKrav && (
         <div className="space-y-3 rounded-xl border-2 border-glod bg-glod-ljus p-5">
@@ -272,7 +360,13 @@ export function GranskaSida() {
             Kunden har godkänt ett uppdrag med betalning, men betalning är inte påslagen just nu. Ärendet kan inte
             skickas gratis. Avvisa det, eller vänta tills betalning är på igen.
           </p>
-          <button type="button" onClick={() => setVisaAvvisa((v) => !v)} disabled={arbetar !== ""} className={knappSekundar}>
+          <button
+            type="button"
+            onClick={() => setVisaAvvisa((v) => !v)}
+            disabled={arbetar !== ""}
+            aria-expanded={visaAvvisa}
+            className={sekundar}
+          >
             Avvisa
           </button>
         </div>
@@ -288,7 +382,13 @@ export function GranskaSida() {
           >
             {arbetar === "godkann" ? "Skickar …" : "Skicka till hyresvärden"}
           </button>
-          <button type="button" onClick={() => setVisaAvvisa((v) => !v)} disabled={arbetar !== ""} className={knappSekundar}>
+          <button
+            type="button"
+            onClick={() => setVisaAvvisa((v) => !v)}
+            disabled={arbetar !== ""}
+            aria-expanded={visaAvvisa}
+            className={sekundar}
+          >
             Avvisa
           </button>
         </div>
@@ -303,7 +403,7 @@ export function GranskaSida() {
           <h2 id="pris-rubrik" className="text-xl">
             Pris
           </h2>
-          <p className="text-dampad">
+          <p id="pris-hjalp" className="text-dampad">
             {vy.prisforslag.manad
               ? `Uppskattad nedsättning ${kronorSpann(vy.prisforslag.manad)} per månad. Förslaget är 50 % av mitten, avrundat nedåt.`
               : "Inget förslag – sätt priset själv."}
@@ -311,12 +411,25 @@ export function GranskaSida() {
           <label htmlFor="pris" className="block font-semibold">
             Pris i kronor, 195–5 000
           </label>
-          <input id="pris" inputMode="numeric" value={pris} onChange={(e) => setPris(e.target.value)} className={inmatning} />
+          <input
+            id="pris"
+            inputMode="numeric"
+            value={pris}
+            onChange={(e) => setPris(e.target.value)}
+            aria-describedby="pris-hjalp"
+            className={inmatning}
+          />
           <div className="flex flex-col gap-3 sm:flex-row">
             <button type="submit" disabled={arbetar !== ""} className={`${knappPrimar} disabled:opacity-70`}>
               {arbetar === "pris" ? "Skickar …" : "Skicka betalningslänk"}
             </button>
-            <button type="button" onClick={() => setVisaAvvisa((v) => !v)} disabled={arbetar !== ""} className={knappSekundar}>
+            <button
+              type="button"
+              onClick={() => setVisaAvvisa((v) => !v)}
+              disabled={arbetar !== ""}
+              aria-expanded={visaAvvisa}
+              className={sekundar}
+            >
               Avvisa
             </button>
           </div>
@@ -340,7 +453,7 @@ export function GranskaSida() {
             aria-describedby="orsak-hjalp"
             className={inmatning}
           />
-          <button type="submit" disabled={arbetar !== "" || orsak.trim().length < 5} className={`${knappSekundar} disabled:opacity-70`}>
+          <button type="submit" disabled={arbetar !== "" || orsak.trim().length < 5} className={sekundar}>
             {arbetar === "avvisa" ? "Skickar …" : "Avvisa och meddela kunden"}
           </button>
         </form>
@@ -387,7 +500,7 @@ export function GranskaSida() {
             </p>
           ) : (
             <form onSubmit={skicka("krav", { handling: "krav", belopp: kravBelopp })} className="space-y-3">
-              <p className="text-dampad">
+              <p id="krav-hjalp" className="text-dampad">
                 {vy.kravSpannFinns
                   ? `Spann från kalkylatorn: ${kronorSpann(vy.kravGranser)}.`
                   : `Spann saknas – skriv beloppet själv, högst ${kronor(vy.kravGranser.max)}.`}
@@ -395,7 +508,14 @@ export function GranskaSida() {
               <label htmlFor="kravbelopp" className="block font-semibold">
                 Belopp i kravet (kr)
               </label>
-              <input id="kravbelopp" inputMode="numeric" value={kravBelopp} onChange={(e) => setKravBelopp(e.target.value)} className={inmatning} />
+              <input
+                id="kravbelopp"
+                inputMode="numeric"
+                value={kravBelopp}
+                onChange={(e) => setKravBelopp(e.target.value)}
+                aria-describedby="krav-hjalp"
+                className={inmatning}
+              />
               <button type="submit" disabled={arbetar !== ""} className={`${knappPrimar} disabled:opacity-70`}>
                 {arbetar === "krav" ? "Skickar …" : "Skicka krav"}
               </button>
@@ -416,7 +536,7 @@ export function GranskaSida() {
             ? `Besked: ja, ${kronor(vy.utfallBelopp ?? 0)} (${d(vy.utfallDatum)}).`
             : vy.utfall === "nej"
               ? `Besked: nej (${d(vy.utfallDatum)}). Hela beloppet betalas tillbaka.`
-              : `Inget besked inom garantitiden. Hela beloppet betalades tillbaka ${d(vy.utfallDatum)}.`}
+              : "Inget besked inom garantitiden – hela beloppet betalas tillbaka."}
         </p>
       )}
 
@@ -428,41 +548,80 @@ export function GranskaSida() {
           <p className="text-dampad">
             Betalt: {kronor(vy.pris ?? 0)}.{vy.garantiSlut ? ` Utan besked betalas allt tillbaka ${d(vy.garantiSlut)}.` : ""}
           </p>
-          <form onSubmit={skicka("utfall", { handling: "utfall", utfall: "ja", belopp: utfallBelopp })} className="space-y-3">
+          <form onSubmit={oppnaJa} className="space-y-3">
             <label htmlFor="utfallbelopp" className="block font-semibold">
-              Beviljad nedsättning (kr)
+              Beviljad nedsättning totalt (kr)
             </label>
-            <input id="utfallbelopp" inputMode="numeric" value={utfallBelopp} onChange={(e) => setUtfallBelopp(e.target.value)} className={inmatning} />
-            <button type="submit" disabled={arbetar !== ""} className={`${knappPrimar} disabled:opacity-70`}>
-              {arbetar === "utfall" ? "Sparar …" : "Hyresvärden sa ja"}
-            </button>
-          </form>
-          {bekrafta === "nej" ? (
-            <div className="space-y-2">
-              <p className="font-semibold">{kronor(kvar)} betalas tillbaka till kunden.</p>
+            <p id="utfall-hjalp" className="text-[0.95rem] text-dampad">
+              Hela beloppet hyresvärden går med på, inte per månad.
+            </p>
+            <input
+              id="utfallbelopp"
+              inputMode="numeric"
+              value={utfallBelopp}
+              onChange={(e) => {
+                setUtfallBelopp(e.target.value);
+                // Ändras beloppet måste ägaren öppna bekräftelsen på nytt, så att texten alltid gäller beloppet i rutan.
+                if (bekrafta === "ja") setBekrafta("");
+              }}
+              aria-describedby="utfall-hjalp"
+              className={inmatning}
+            />
+            {/* Finns alltid i sidan, tom tills bekräftelsen öppnas, så att texten läses upp. */}
+            <p aria-live="polite" className="font-semibold">
+              {jaText}
+            </p>
+            {bekrafta === "ja" ? (
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
                 <button
                   type="button"
-                  onClick={() => utfor("utfall", { handling: "utfall", utfall: "nej" })}
+                  id="ja-bekrafta"
+                  onClick={() => utfor("utfall_ja", { handling: "utfall", utfall: "ja", belopp: utfallBelopp })}
                   disabled={arbetar !== ""}
-                  className={knappSekundar}
+                  className={`${knappPrimar} disabled:opacity-70`}
                 >
-                  Bekräfta: hyresvärden sa nej
+                  {arbetar === "utfall_ja" ? "Sparar …" : "Bekräfta: hyresvärden sa ja"}
                 </button>
-                <button type="button" onClick={() => setBekrafta("")} className={lankKnapp}>
+                <button type="button" onClick={avbryt} disabled={arbetar !== ""} className={lankKnapp}>
+                  Avbryt
+                </button>
+              </div>
+            ) : (
+              <button type="submit" id="ja-trigger" disabled={arbetar !== ""} className={`${knappPrimar} disabled:opacity-70`}>
+                Hyresvärden sa ja
+              </button>
+            )}
+          </form>
+          {bekrafta === "nej" ? (
+            <div className="space-y-2">
+              <p id="nej-konsekvens" className="font-semibold">
+                {kronor(kvar)} betalas tillbaka till kunden.
+              </p>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                <button
+                  type="button"
+                  id="nej-bekrafta"
+                  onClick={() => utfor("utfall_nej", { handling: "utfall", utfall: "nej" })}
+                  disabled={arbetar !== ""}
+                  aria-describedby="nej-konsekvens"
+                  className={sekundar}
+                >
+                  {arbetar === "utfall_nej" ? "Sparar …" : "Bekräfta: hyresvärden sa nej"}
+                </button>
+                <button type="button" onClick={avbryt} disabled={arbetar !== ""} className={lankKnapp}>
                   Avbryt
                 </button>
               </div>
             </div>
           ) : (
-            <button type="button" onClick={() => setBekrafta("nej")} disabled={arbetar !== ""} className={knappSekundar}>
+            <button type="button" id="nej-trigger" onClick={() => setBekrafta("nej")} disabled={arbetar !== ""} className={sekundar}>
               Hyresvärden sa nej
             </button>
           )}
         </section>
       )}
 
-      {betaltOppet && (
+      {betaltOppet && kvar > 0 && (
         <section aria-labelledby="allt-rubrik" className="space-y-3 rounded-xl border border-linje bg-yta p-5 sm:p-6">
           <h2 id="allt-rubrik" className="text-xl">
             Ånger eller misstag
@@ -470,15 +629,21 @@ export function GranskaSida() {
           <p className="text-dampad">Betalar tillbaka det som är kvar ({kronor(kvar)}) och avslutar ärendet. Inget mer skickas.</p>
           {bekrafta === "allt" ? (
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-              <button type="button" onClick={() => utfor("allt", { handling: "allt_tillbaka" })} disabled={arbetar !== ""} className={knappSekundar}>
+              <button
+                type="button"
+                id="allt-bekrafta"
+                onClick={() => utfor("allt", { handling: "allt_tillbaka" })}
+                disabled={arbetar !== ""}
+                className={sekundar}
+              >
                 {arbetar === "allt" ? "Betalar tillbaka …" : `Bekräfta: betala tillbaka ${kronor(kvar)}`}
               </button>
-              <button type="button" onClick={() => setBekrafta("")} className={lankKnapp}>
+              <button type="button" onClick={avbryt} disabled={arbetar !== ""} className={lankKnapp}>
                 Avbryt
               </button>
             </div>
           ) : (
-            <button type="button" onClick={() => setBekrafta("allt")} disabled={arbetar !== ""} className={knappSekundar}>
+            <button type="button" id="allt-trigger" onClick={() => setBekrafta("allt")} disabled={arbetar !== ""} className={sekundar}>
               Betala tillbaka allt
             </button>
           )}

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { knappPrimar } from "@/components/knappar";
+import { knappPrimar, knappSekundar } from "@/components/knappar";
 import { datumText, kronor, kronorSpann } from "@/lib/format";
 
 type Vy = {
@@ -26,17 +26,23 @@ async function anrop(url: string, body: Record<string, unknown>) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ token: lasToken(), ...body }),
   });
-  return { ok: svar.ok, json: await svar.json().catch(() => ({})) };
+  return { ok: svar.ok, status: svar.status, json: await svar.json().catch(() => ({})) };
 }
 
 /** Kundens betalningssida. Inga förkryssade rutor, priset kommer från servern. */
 export function BetalaSida() {
   const [vy, setVy] = useState<Vy | null>(null);
   const [laddar, setLaddar] = useState(true);
+  // Fel från servern eller vid inläsning. Felet vid rutan om direkt anmälan ligger för sig i checkFel.
   const [fel, setFel] = useState("");
+  const [checkFel, setCheckFel] = useState("");
   const [direkt, setDirekt] = useState(false);
   const [arbetar, setArbetar] = useState(false);
   const [vantarPaStripe, setVantarPaStripe] = useState(false);
+  // Tillbaka från Stripe men bekräftelsen har inte kommit. Betalformuläret visas då aldrig.
+  const [obekraftad, setObekraftad] = useState(false);
+  const [kontrollerar, setKontrollerar] = useState(false);
+  const [kontrollSvar, setKontrollSvar] = useState("");
 
   useEffect(() => {
     let avbruten = false;
@@ -47,19 +53,30 @@ export function BetalaSida() {
         return;
       }
       // Tillbaka från Stripe: vänta en stund på att Stripes bekräftelse hinner fram.
+      // Då visas aldrig betalformuläret, ens om en förfrågan misslyckas.
       const franStripe = new URLSearchParams(window.location.search).get("betald") === "1";
-      for (let forsok = 0; !avbruten; forsok++) {
-        const { ok, json } = await anrop("/api/betala", {});
-        if (avbruten) return;
-        if (!ok) {
-          setFel(json.meddelande ?? "Ärendet hittades inte.");
-          break;
+      if (franStripe) setVantarPaStripe(true);
+      try {
+        for (let forsok = 0; !avbruten; forsok++) {
+          const { ok, json } = await anrop("/api/betala", {});
+          if (avbruten) return;
+          if (!ok) {
+            if (franStripe) setObekraftad(true);
+            else setFel(json.meddelande ?? "Ärendet hittades inte.");
+            break;
+          }
+          setVy(json);
+          if (json.betald || !franStripe) break;
+          if (forsok >= 9) {
+            setObekraftad(true);
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 3000));
         }
-        setVy(json);
-        setLaddar(false);
-        if (json.betald || !franStripe || forsok >= 9) break;
-        setVantarPaStripe(true);
-        await new Promise((r) => setTimeout(r, 3000));
+      } catch {
+        if (avbruten) return;
+        if (franStripe) setObekraftad(true);
+        else setFel("Vi fick ingen kontakt med servern. Ladda om sidan.");
       }
       if (!avbruten) {
         setVantarPaStripe(false);
@@ -71,34 +88,73 @@ export function BetalaSida() {
     };
   }, []);
 
+  // Webbläsaren kan återställa sidan från minnet när man går tillbaka från Stripe. Då ska knappen vara användbar igen.
+  useEffect(() => {
+    const vidVisning = (e: PageTransitionEvent) => {
+      if (e.persisted) setArbetar(false);
+    };
+    window.addEventListener("pageshow", vidVisning);
+    return () => window.removeEventListener("pageshow", vidVisning);
+  }, []);
+
+  /** Hämtar vyn igen, till exempel när servern säger att ärendet har ändrats. Misslyckas det står det som redan visas kvar. */
+  async function laddaOm() {
+    try {
+      const ny = await anrop("/api/betala", {});
+      if (ny.ok) setVy(ny.json);
+    } catch {
+      // Behåll det som redan visas.
+    }
+  }
+
+  async function kontrolleraIgen() {
+    setKontrollerar(true);
+    setKontrollSvar("");
+    try {
+      const { ok, json } = await anrop("/api/betala", {});
+      if (!ok) setKontrollSvar(json.meddelande ?? "Något gick fel. Försök igen.");
+      else {
+        setVy(json);
+        if (!json.betald) setKontrollSvar("Ingen bekräftelse än. Försök igen om en stund.");
+      }
+    } catch {
+      setKontrollSvar("Vi fick ingen kontakt med servern. Försök igen.");
+    } finally {
+      setKontrollerar(false);
+    }
+  }
+
   async function betala() {
     if (!direkt) {
-      setFel("Kryssa i rutan om att vi får skicka anmälan direkt.");
+      setCheckFel("Kryssa i rutan om att vi får skicka anmälan direkt.");
       document.getElementById("direkt")?.focus();
       return;
     }
     setArbetar(true);
     setFel("");
+    setCheckFel("");
     // Knappen förblir låst medan webbläsaren går till Stripe, så att ett dubbelklick inte skapar två betalningar.
     let tillStripe = false;
     try {
       if (vy?.testlage) {
-        const { ok, json } = await anrop("/api/betala/simulera", { direkt: true });
+        const { ok, status, json } = await anrop("/api/betala/simulera", { direkt: true });
         if (!ok) {
           setFel(json.meddelande ?? "Något gick fel. Försök igen.");
+          // 409/410: ärendet har ändrats (redan betalt eller stängt). Visa det som gäller nu.
+          if (status === 409 || status === 410) await laddaOm();
           return;
         }
-        const ny = await anrop("/api/betala", {});
-        if (ny.ok) setVy(ny.json);
+        await laddaOm();
         return;
       }
-      const { ok, json } = await anrop("/api/betala", { handling: "betala", direkt: true });
+      const { ok, status, json } = await anrop("/api/betala", { handling: "betala", direkt: true });
       if (ok && typeof json.url === "string") {
         tillStripe = true;
         window.location.assign(json.url);
         return;
       }
       setFel(json.meddelande ?? "Betalningen kunde inte startas. Försök igen.");
+      if (status === 409 || status === 410) await laddaOm();
     } catch {
       setFel("Vi fick ingen kontakt med servern. Försök igen.");
     } finally {
@@ -106,7 +162,24 @@ export function BetalaSida() {
     }
   }
 
+  if (vantarPaStripe) return <p role="status">Vi väntar på bekräftelse från Stripe …</p>;
   if (laddar) return <p aria-live="polite">Hämtar betalningen …</p>;
+  if (obekraftad && !vy?.betald) {
+    return (
+      <section className="space-y-4 rounded-2xl border-2 border-glod bg-glod-ljus p-5 sm:p-7" aria-labelledby="obekraftad-rubrik">
+        <h2 id="obekraftad-rubrik" className="text-2xl font-semibold">
+          Betalningen är inte bekräftad än
+        </h2>
+        <p>Vi har inte fått bekräftelsen från Stripe än. Betala inte igen – det kan ta en stund. Kontrollera igen om en minut.</p>
+        <button type="button" onClick={kontrolleraIgen} disabled={kontrollerar} className={`${knappSekundar} disabled:opacity-70`}>
+          {kontrollerar ? "Kontrollerar …" : "Kontrollera igen"}
+        </button>
+        <p role="status" className="font-semibold">
+          {kontrollSvar}
+        </p>
+      </section>
+    );
+  }
   if (!vy) {
     return (
       <div className="rounded-2xl border-2 border-glod bg-glod-ljus p-5" role="alert">
@@ -119,9 +192,15 @@ export function BetalaSida() {
     return (
       <section className="space-y-3 rounded-2xl border border-primar/25 bg-frost p-5 sm:p-7" role="status" aria-labelledby="klar-rubrik">
         <h2 id="klar-rubrik" className="text-2xl font-semibold">
-          Tack! Betalningen är klar.
+          {vy.status === "avbruten" ? "Ärendet är avslutat" : "Tack! Betalningen är klar."}
         </h2>
-        <p>Vi skickar anmälan till {vy.hyresvardNamn} nu. Du får ett mejl med kvitto när den är skickad.</p>
+        <p>
+          {vy.status === "vantar_betalning"
+            ? `Vi skickar anmälan till ${vy.hyresvardNamn} nu. Du får ett mejl med kvitto när den är skickad.`
+            : vy.status === "avbruten"
+              ? "Ärendet är avslutat och pengarna betalas tillbaka."
+              : `Betalningen är klar och anmälan är skickad till ${vy.hyresvardNamn}.`}
+        </p>
         {vy.sidaLank && (
           <a href={vy.sidaLank} className="font-semibold text-primar underline">
             Följ ditt ärende
@@ -130,7 +209,6 @@ export function BetalaSida() {
       </section>
     );
   }
-  if (vantarPaStripe) return <p aria-live="polite">Vi väntar på bekräftelse från Stripe …</p>;
   if (!vy.kanBetala) {
     return (
       <section className="space-y-3 rounded-2xl border-2 border-glod bg-glod-ljus p-5 sm:p-7" aria-labelledby="stangd-rubrik">
@@ -172,7 +250,10 @@ export function BetalaSida() {
         <ul className="mt-2 list-disc space-y-1 pl-6">
           <li>Vi skickar anmälan till {vy.hyresvardNamn} i ditt namn och påminner om svaret dröjer.</li>
           <li>Vi tar emot hyresvärdens svar och mejlar dig när något händer.</li>
-          <li>Vi skickar ett krav på hyresnedsättning i ditt namn när bristen är åtgärdad, eller senast 45 dagar efter anmälan.</li>
+          <li>
+            Vi tar fram ett krav på hyresnedsättning i ditt namn när bristen är åtgärdad, eller senast 45 dagar efter anmälan,
+            och skickar det när vi har gått igenom det.
+          </li>
         </ul>
 
         <h3 className="mt-6 text-lg font-semibold">Pengarna tillbaka</h3>
@@ -191,8 +272,13 @@ export function BetalaSida() {
 
       <div className="rounded-2xl border border-linje bg-yta p-5 sm:p-6">
         {fel && (
-          <p id="direkt-fel" className="mb-3 font-semibold text-glod" role="alert">
+          <p className="mb-3 font-semibold text-glod" role="alert">
             {fel}
+          </p>
+        )}
+        {checkFel && (
+          <p id="direkt-fel" className="mb-3 font-semibold text-glod" role="alert">
+            {checkFel}
           </p>
         )}
         <div className="flex items-start gap-3">
@@ -200,8 +286,11 @@ export function BetalaSida() {
             id="direkt"
             type="checkbox"
             checked={direkt}
-            onChange={(e) => setDirekt(e.target.checked)}
-            aria-describedby={fel ? "direkt-fel" : undefined}
+            onChange={(e) => {
+              setDirekt(e.target.checked);
+              if (e.target.checked) setCheckFel("");
+            }}
+            aria-describedby={checkFel ? "direkt-fel" : undefined}
             className="mt-1 h-6 w-6 shrink-0"
           />
           <label htmlFor="direkt">
@@ -212,7 +301,7 @@ export function BetalaSida() {
           </label>
         </div>
         <button type="button" onClick={betala} disabled={arbetar} className={`${knappPrimar} mt-5 w-full disabled:opacity-70 sm:w-auto`}>
-          {arbetar ? "Skickar …" : vy.testlage ? "Simulera betalning" : `Betala ${kronor(vy.pris ?? 0)}`}
+          {arbetar ? "Öppnar betalningen …" : vy.testlage ? "Simulera betalning" : `Betala ${kronor(vy.pris ?? 0)}`}
         </button>
       </div>
     </div>

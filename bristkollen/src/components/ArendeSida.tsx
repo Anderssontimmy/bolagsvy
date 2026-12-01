@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { knappPrimar, knappSekundar } from "@/components/knappar";
 import { KATEGORI_TEXT, RESERV_TOLKNING, type Kategori } from "@/lib/ai/typer";
 import { datumText, idagIso, kronor, tidText } from "@/lib/format";
@@ -74,7 +74,7 @@ const STATUS: Record<Vy["status"], string> = {
   skickad: "Skickad – väntar på svar",
   besvarad: "Hyresvärden har svarat",
   atgardad: "Avslutat – bristen är åtgärdad",
-  avbruten: "Avslutat – pengarna är återbetalade",
+  avbruten: "Avslutat – pengarna betalas tillbaka",
 };
 const d = (datum: string | null) => (datum ? datumText(datum) : "");
 const inmatning = "block w-full rounded-xl border border-linje bg-yta px-4 py-3 text-lg text-black focus:border-primar";
@@ -86,18 +86,30 @@ async function anrop(body: Record<string, unknown>, url = "/api/arende/sida") {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ token: lasToken(), ...body }),
   });
-  return { ok: svar.ok, json: await svar.json().catch(() => ({})) };
+  return { ok: svar.ok, status: svar.status, json: await svar.json().catch(() => ({})) };
 }
 
 export function ArendeSida() {
   const [vy, setVy] = useState<Vy | null>(null);
   const [laddar, setLaddar] = useState(true);
   const [fel, setFel] = useState("");
+  // Räknas upp vid varje fel så att fokus flyttas till felet även när texten är densamma som förra gången.
+  const [felNr, setFelNr] = useState(0);
   const [klart, setKlart] = useState("");
+  const [klartNr, setKlartNr] = useState(0);
   const [svarText, setSvarText] = useState("");
   // Sätts när ärendet har hämtats – dagens datum får inte läsas när sidan förrenderas.
   const [datum, setDatum] = useState("");
   const [arbetar, setArbetar] = useState<"" | "svara" | "atgardad" | "simulera" | "krav">("");
+  const [bekraftaKrav, setBekraftaKrav] = useState(false);
+  const felRef = useRef<HTMLParagraphElement>(null);
+  const klartRef = useRef<HTMLParagraphElement>(null);
+  const atergaTillKrav = useRef(false);
+
+  function visaFel(meddelande: string) {
+    setFel(meddelande);
+    setFelNr((n) => n + 1);
+  }
 
   useEffect(() => {
     let avbruten = false;
@@ -107,17 +119,41 @@ export function ArendeSida() {
         setLaddar(false);
         return;
       }
-      const { ok, json } = await anrop({});
-      if (avbruten) return;
-      if (ok) setVy(json);
-      else setFel(json.meddelande ?? "Ärendet hittades inte.");
-      setDatum(idagIso());
+      try {
+        const { ok, json } = await anrop({});
+        if (avbruten) return;
+        if (ok) setVy(json);
+        else setFel(json.meddelande ?? "Ärendet hittades inte.");
+        setDatum(idagIso());
+      } catch {
+        if (avbruten) return;
+        setFel("Vi fick ingen kontakt med servern. Ladda om sidan.");
+      }
       setLaddar(false);
     })();
     return () => {
       avbruten = true;
     };
   }, []);
+
+  // Felet får fokus när det dyker upp, så att det syns och läses upp.
+  useEffect(() => {
+    if (felNr > 0) felRef.current?.focus();
+  }, [felNr]);
+
+  // Bekräftelsen av kravet flyttar fokus till sin bekräftaknapp. Avbryt lämnar fokus på knappen som öppnade steget.
+  useEffect(() => {
+    if (bekraftaKrav) document.getElementById("krav-bekrafta")?.focus();
+    else if (atergaTillKrav.current) {
+      document.getElementById("krav-trigger")?.focus();
+      atergaTillKrav.current = false;
+    }
+  }, [bekraftaKrav]);
+
+  // Efter en lyckad åtgärd kan knappen som hade fokus ha försvunnit. Då flyttas fokus till statusmeddelandet.
+  useEffect(() => {
+    if (klartNr > 0 && (!document.activeElement || document.activeElement === document.body)) klartRef.current?.focus();
+  }, [klartNr]);
 
   async function utfor(typ: "svara" | "atgardad" | "simulera" | "krav", body: Record<string, unknown>, lyckat: string) {
     setArbetar(typ);
@@ -128,15 +164,29 @@ export function ArendeSida() {
         await anrop(body, "/api/arende/simulera");
         body = {};
       }
-      const { ok, json } = await anrop(body);
+      const { ok, status, json } = await anrop(body);
       if (ok) {
         setVy(json);
+        setBekraftaKrav(false);
         setKlart(lyckat);
+        setKlartNr((n) => n + 1);
         return true;
       }
-      setFel(json.meddelande ?? "Något gick fel. Försök igen.");
+      visaFel(json.meddelande ?? "Något gick fel. Försök igen.");
+      if (status === 409) {
+        // Ärendet har ändrats sedan sidan hämtades. Visa det som gäller nu, meddelandet står kvar.
+        try {
+          const ny = await anrop({});
+          if (ny.ok) {
+            setVy(ny.json);
+            setBekraftaKrav(false);
+          }
+        } catch {
+          // Behåll det som redan visas.
+        }
+      }
     } catch {
-      setFel("Vi fick ingen kontakt med servern. Försök igen.");
+      visaFel("Vi fick ingen kontakt med servern. Försök igen.");
     } finally {
       setArbetar("");
     }
@@ -152,11 +202,18 @@ export function ArendeSida() {
 
   async function atgardad(e: FormEvent) {
     e.preventDefault();
-    await utfor(
-      "atgardad",
-      { handling: "atgardad", datum },
-      vy?.betald ? "Tack! Vi tar fram kravet och mejlar dig när det är skickat." : "Ärendet är avslutat.",
-    );
+    await utfor("atgardad", { handling: "atgardad", datum }, atgardadText());
+  }
+
+  /** Vad kunden får veta efter "Bristen är åtgärdad". Bygger på ärendets läge innan åtgärden. */
+  function atgardadText(): string {
+    if (!vy?.betald) return "Ärendet är avslutat.";
+    if (vy.utfall) return "Tack, vi har noterat att bristen är åtgärdad.";
+    if (datum === vy.skickadDatum && vy.kravStatus === null) {
+      return "Tack. Bristen åtgärdades samma dag som anmälan skickades, så det finns ingen period att kräva nedsättning för. Vi går igenom ärendet och hör av oss.";
+    }
+    if (vy.kravStatus !== null) return "Tack, vi har noterat att bristen är åtgärdad.";
+    return "Tack! Vi tar fram kravet och mejlar dig när det är skickat.";
   }
 
   if (laddar) return <p aria-live="polite">Hämtar ditt ärende …</p>;
@@ -177,7 +234,11 @@ export function ArendeSida() {
       <section className="rounded-xl bg-gra p-5 sm:p-6" aria-labelledby="status-rubrik">
         <p className="text-sm font-medium text-primar">Status</p>
         <h2 id="status-rubrik" className="mt-1 text-2xl">
-          {vy.betald && vy.status === "atgardad" ? "Bristen är åtgärdad" : STATUS[vy.status]}
+          {vy.betald && vy.status === "atgardad"
+            ? "Bristen är åtgärdad"
+            : vy.betald && vy.status === "vantar_betalning"
+              ? "Betald – anmälan skickas"
+              : STATUS[vy.status]}
         </h2>
         <p className="mt-2 text-dampad">
           Anmälan till {vy.hyresvardNamn} ({vy.hyresvardEpost}){vy.skickad ? `, skickad ${tidText(vy.skickad)}` : ""}.
@@ -203,15 +264,14 @@ export function ArendeSida() {
       )}
 
       {fel && (
-        <p className="rounded-xl border-2 border-glod bg-glod-ljus p-3 font-semibold" role="alert">
+        <p ref={felRef} tabIndex={-1} className="rounded-xl border-2 border-glod bg-glod-ljus p-3 font-semibold" role="alert">
           {fel}
         </p>
       )}
-      {klart && (
-        <p className="rounded-xl bg-frost p-3 font-semibold" role="status">
-          {klart}
-        </p>
-      )}
+      {/* Finns alltid i sidan, tom till en början, så att skärmläsare läser upp meddelandet när det fylls i. */}
+      <p ref={klartRef} tabIndex={-1} role="status" className={klart ? "rounded-xl bg-frost p-3 font-semibold" : undefined}>
+        {klart}
+      </p>
 
       <section aria-labelledby="hant-rubrik">
         <h2 id="hant-rubrik" className="text-2xl">
@@ -358,7 +418,7 @@ export function ArendeSida() {
           <h2 id="avbruten-rubrik" className="text-2xl">
             Ärendet är avslutat
           </h2>
-          <p className="mt-2">Vi har betalat tillbaka pengarna. Vi skickar inget mer till hyresvärden i det här ärendet.</p>
+          <p className="mt-2">Pengarna betalas tillbaka. Vi skickar inget mer till hyresvärden i det här ärendet.</p>
         </section>
       )}
 
@@ -368,7 +428,10 @@ export function ArendeSida() {
             Krav på hyresnedsättning
           </h2>
           {vy.utfall === "ja" && (
-            <p className="mt-2">Hyresvärden har gått med på att sänka hyran med {kronor(vy.utfallBelopp ?? 0)}. Kontrollera att nedsättningen syns på din hyresavi.</p>
+            <p className="mt-2">
+              Hyresvärden har gått med på att sänka hyran med {kronor(vy.utfallBelopp ?? 0)}. Kontrollera att nedsättningen syns på din
+              hyresavi. Blev nedsättningen lägre än priset du betalade betalar vi tillbaka mellanskillnaden.
+            </p>
           )}
           {vy.utfall === "nej" && (
             <p className="mt-2">Hyresvärden har inte gått med på kravet. Enligt garantin betalar vi tillbaka hela beloppet du betalade.</p>
@@ -385,22 +448,61 @@ export function ArendeSida() {
             </p>
           )}
           {!vy.utfall && vy.kravStatus === "vantar_granskning" && (
-            <p className="mt-2">Vi går igenom kravet och mejlar dig när det är skickat till hyresvärden.</p>
+            <p className="mt-2">
+              {vy.kravFran !== null && vy.kravFran === vy.kravTill
+                ? "Bristen åtgärdades samma dag som anmälan skickades. Vi går igenom ärendet och hör av oss."
+                : "Vi går igenom kravet och mejlar dig när det är skickat till hyresvärden."}
+            </p>
           )}
           {!vy.utfall && vy.kravStatus === null && (
             <>
-              <p className="mt-2">Vi skickar ett krav i ditt namn när bristen är åtgärdad, eller senast 45 dagar efter anmälan.</p>
+              <p className="mt-2">
+                Vi tar fram ett krav i ditt namn när bristen är åtgärdad, eller senast 45 dagar efter anmälan, och skickar det när vi
+                har gått igenom det.
+              </p>
               {vy.kanBegaraKrav && (
                 <>
                   <p className="mt-2">Finns bristen kvar och vill du kräva nedsättning redan nu? Då gäller kravet tiden fram till i dag.</p>
-                  <button
-                    type="button"
-                    onClick={() => utfor("krav", { handling: "krav" }, "Vi tar fram kravet och mejlar dig när det är skickat.")}
-                    disabled={arbetar !== ""}
-                    className={`${knappSekundar} mt-3`}
-                  >
-                    {arbetar === "krav" ? "Skickar …" : "Kräv nedsättning för tiden hittills"}
-                  </button>
+                  {bekraftaKrav ? (
+                    <div className="mt-3 space-y-3">
+                      <p id="krav-konsekvens" className="font-semibold">
+                        Kravet gäller tiden fram till i dag och kan bara göras en gång.
+                      </p>
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                        <button
+                          type="button"
+                          id="krav-bekrafta"
+                          onClick={() => utfor("krav", { handling: "krav" }, "Vi tar fram kravet och mejlar dig när det är skickat.")}
+                          disabled={arbetar !== ""}
+                          aria-describedby="krav-konsekvens"
+                          className={`${knappSekundar} disabled:opacity-70`}
+                        >
+                          {arbetar === "krav" ? "Skickar …" : "Bekräfta: kräv nedsättning"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            atergaTillKrav.current = true;
+                            setBekraftaKrav(false);
+                          }}
+                          disabled={arbetar !== ""}
+                          className="min-h-11 font-medium text-primar underline disabled:opacity-70"
+                        >
+                          Avbryt
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      id="krav-trigger"
+                      onClick={() => setBekraftaKrav(true)}
+                      disabled={arbetar !== ""}
+                      className={`${knappSekundar} mt-3 disabled:opacity-70`}
+                    >
+                      Kräv nedsättning för tiden hittills
+                    </button>
+                  )}
                 </>
               )}
             </>
