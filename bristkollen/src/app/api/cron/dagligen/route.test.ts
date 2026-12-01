@@ -1,10 +1,23 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as bekrafta } from "@/app/api/arende/bekrafta/route";
 import { POST as skapa } from "@/app/api/arende/route";
 import { POST as sida } from "@/app/api/arende/sida/route";
-import { minnesLagring } from "@/lib/arende/lagring";
+import { minnesLagring, tomtMinne, type ArendeLagring, type Minne } from "@/lib/arende/lagring";
 import { ANMALAN, exempelArende } from "@/lib/arende/testdata";
 import { GET } from "./route";
+
+// Vanligtvis används den riktiga (minnes)lagringen. Enskilda tester byter ut metoder för att provoka fel.
+const overstyr = vi.hoisted(() => ({ lagring: null as Partial<ArendeLagring> | null }));
+vi.mock("@/lib/arende/tjanst", async (importOriginal) => {
+  const riktig = await importOriginal<typeof import("@/lib/arende/tjanst")>();
+  return {
+    ...riktig,
+    hamtaTjanster: (...args: Parameters<typeof riktig.hamtaTjanster>) => {
+      const t = riktig.hamtaTjanster(...args);
+      return t.lage !== "av" && overstyr.lagring ? { ...t, lagring: { ...t.lagring, ...overstyr.lagring } } : t;
+    },
+  };
+});
 
 let ip = 0;
 const post = (handler: (r: Request) => Promise<Response>, body: unknown) =>
@@ -16,9 +29,15 @@ async function nytt() {
   return ((await svar.json()) as { testlank: string }).testlank.split("#")[1];
 }
 
+// Lagringen i testläget ligger på globalThis (se lagring.ts). Tom för varje test, så att rader från ett test inte syns i nästa.
+beforeEach(() => {
+  (globalThis as unknown as { __arendeMinne?: Minne }).__arendeMinne = tomtMinne();
+});
 afterEach(() => {
+  overstyr.lagring = null;
   vi.useRealTimers();
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 describe("daglig körning (testläge)", () => {
@@ -89,7 +108,87 @@ describe("dagligen: betalning (testläge)", () => {
     const svar = await (await kor()).json();
     expect(svar).toMatchObject({ fel: 1, aterbetalningar: 1 });
     expect((await l.betalningar(a.id)).find((b) => b.id === "cron-r4")?.status).toBe("klar");
-    // Raden utan ärende kan aldrig lösas av nattjobbet: ta bort den ur kön så att den inte räknas som fel i senare körningar.
-    await l.uppdateraBetalning("cron-utan", { status: "stoppad", uppdaterad: new Date().toISOString() });
+  });
+  it("återbetalningarna körs först: ett fel när aktiva ärenden hämtas stoppar dem inte, och körningen svarar ändå 200", async () => {
+    vi.stubEnv("HALVHYRA_TESTBETALNING", "ja");
+    const fellogg = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { a, l } = await arendeMedMisslyckadAterbetalning("5");
+    overstyr.lagring = {
+      aktiva: async () => {
+        throw new Error("Supabase svarade 503");
+      },
+    };
+    const svar = await kor();
+    expect(svar.status).toBe(200);
+    expect(await svar.json()).toMatchObject({ fel: 1, aterbetalningar: 1 });
+    expect((await l.betalningar(a.id)).find((b) => b.id === "cron-r5")?.status).toBe("klar");
+    expect(fellogg).toHaveBeenCalledTimes(1);
+  });
+  it("varje steg har sin egen felhantering: misslyckas hämtningen av återbetalningar eller utgångna ärenden körs resten ändå", async () => {
+    vi.stubEnv("HALVHYRA_TESTBETALNING", "ja");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const l = minnesLagring();
+    const a = exempelArende({ id: "44444444-4444-4444-8444-444444444446", kortId: "cron222226", status: "vantar_betalning", pris: 600, prisSatt: "2026-01-01", betalaSenast: "2026-01-15", betalPaminnelse: true });
+    await l.skapa(a);
+    const fel = (namn: keyof ArendeLagring) => ({
+      [namn]: async () => {
+        throw new Error("Supabase svarade 503");
+      },
+    });
+    overstyr.lagring = fel("misslyckadeAterbetalningar");
+    expect(await (await kor()).json()).toMatchObject({ fel: 1, aterbetalningar: 0, behandlade: 1 });
+    expect((await l.hamtaViaId(a.id))?.status).toBe("obetald");
+    // Samma sak för utgångna ärenden: aktiva ärenden hanteras ändå.
+    const b = exempelArende({ id: "44444444-4444-4444-8444-444444444447", kortId: "cron222227", status: "vantar_betalning", pris: 600, prisSatt: "2026-01-01", betalaSenast: "2026-01-15", betalPaminnelse: true });
+    await l.skapa(b);
+    overstyr.lagring = fel("utgangna");
+    expect(await (await kor()).json()).toMatchObject({ fel: 1, behandlade: 1 });
+    expect((await l.hamtaViaId(b.id))?.status).toBe("obetald");
+  });
+  it("skyddsnätet läser om ärendet: ett ärende som webhooken hann markera som betalt lämnas orört", async () => {
+    vi.stubEnv("HALVHYRA_TESTBETALNING", "ja");
+    const l = minnesLagring();
+    // I databasen är ärendet redan betalt och skickat. Listan över aktiva ärenden hämtades tidigare och har kvar den gamla bilden.
+    const ny = exempelArende({ id: "44444444-4444-4444-8444-444444444448", kortId: "cron222228", status: "skickad", pris: 600, betald: "2026-12-01T11:00:00.000Z" });
+    await l.skapa(ny);
+    await l.laggTillBetalning({ id: "cron-s8", arendeId: ny.id, kortId: ny.kortId, typ: "betalning", belopp: 600, orsak: null, stripeId: "cs_s8", stripeBetalning: "pi_s8", status: "klar", skapad: "2026-12-01T10:00:00.000Z", uppdaterad: "2026-12-01T10:00:00.000Z" });
+    overstyr.lagring = { aktiva: async () => [{ ...ny, status: "vantar_betalning", betald: null, betalaSenast: "2026-01-15" }] };
+    expect(await (await kor()).json()).toMatchObject({ fel: 0, behandlade: 0 });
+    const efter = await l.hamtaViaId(ny.id);
+    expect(efter).toMatchObject({ status: "skickad", betald: "2026-12-01T11:00:00.000Z" });
+  });
+  it("skyddsnätet hoppar över ett ärende som har raderats sedan listan hämtades", async () => {
+    vi.stubEnv("HALVHYRA_TESTBETALNING", "ja");
+    const l = minnesLagring();
+    const borta = exempelArende({ id: "44444444-4444-4444-8444-444444444449", kortId: "cron222229", status: "vantar_betalning", pris: 600, prisSatt: "2026-12-01", betalaSenast: "2999-12-31" });
+    await l.laggTillBetalning({ id: "cron-s9", arendeId: borta.id, kortId: borta.kortId, typ: "betalning", belopp: 600, orsak: null, stripeId: "cs_s9", stripeBetalning: "pi_s9", status: "klar", skapad: "2026-12-01T10:00:00.000Z", uppdaterad: "2026-12-01T10:00:00.000Z" });
+    overstyr.lagring = { aktiva: async () => [borta] };
+    expect(await (await kor()).json()).toMatchObject({ fel: 0, behandlade: 0 });
+  });
+  it("en väntande återbetalning som ändrades för 30 minuter sedan försöks inte igen, en från för 2 timmar sedan försöks", async () => {
+    vi.stubEnv("HALVHYRA_TESTBETALNING", "ja");
+    const l = minnesLagring();
+    const fore = (minuter: number) => new Date(Date.now() - minuter * 60 * 1000).toISOString();
+    const ett = async (id: string, kortId: string, uppdaterad: string) => {
+      const a = exempelArende({ id, kortId, status: "atgardad", pris: 600, betald: "2026-01-02T10:00:00.000Z", utfall: "nej" });
+      await l.skapa(a);
+      await l.laggTillBetalning({ id: `rad-${kortId}`, arendeId: id, kortId, typ: "aterbetalning", belopp: 600, orsak: "nej", stripeId: null, stripeBetalning: `pi_${kortId}`, status: "vantar", skapad: uppdaterad, uppdaterad });
+      return async () => (await l.betalningar(id)).find((b) => b.id === `rad-${kortId}`)?.status;
+    };
+    const nyss = await ett("44444444-4444-4444-8444-44444444444a", "cron22222a", fore(30));
+    const gammal = await ett("44444444-4444-4444-8444-44444444444b", "cron22222b", fore(120));
+    expect(await (await kor()).json()).toMatchObject({ aterbetalningar: 1, fel: 0 });
+    expect(await nyss()).toBe("vantar");
+    expect(await gammal()).toBe("klar");
   });
 });
+
+/** Ett betalt ärende med en misslyckad återbetalning, för test av nattjobbets nya försök. */
+async function arendeMedMisslyckadAterbetalning(tecken: string) {
+  const l = minnesLagring();
+  const a = exempelArende({ id: `44444444-4444-4444-8444-44444444444${tecken}`, kortId: `cron22222${tecken}`, status: "atgardad", pris: 600, betald: "2026-01-02T10:00:00.000Z", utfall: "nej" });
+  await l.skapa(a);
+  await l.laggTillBetalning({ id: `cron-b${tecken}`, arendeId: a.id, kortId: a.kortId, typ: "betalning", belopp: 600, orsak: null, stripeId: `cs_cron${tecken}`, stripeBetalning: `pi_cron${tecken}`, status: "klar", skapad: "2026-01-02T10:00:00.000Z", uppdaterad: "2026-01-02T10:00:00.000Z" });
+  await l.laggTillBetalning({ id: `cron-r${tecken}`, arendeId: a.id, kortId: a.kortId, typ: "aterbetalning", belopp: 600, orsak: "nej", stripeId: null, stripeBetalning: `pi_cron${tecken}`, status: "misslyckad", skapad: "2026-01-20T10:00:00.000Z", uppdaterad: "2026-01-20T10:00:00.000Z" });
+  return { a, l };
+}

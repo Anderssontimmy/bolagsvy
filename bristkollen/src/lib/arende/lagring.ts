@@ -75,6 +75,12 @@ export interface ArendeLagring {
    * (misslyckadeAterbetalningar) och ingår i nyckeln som gör nya återbetalningsförsök säkra mot dubbletter.
    */
   uppdateraBetalning(id: string, andring: Partial<Betalningsrad>): Promise<void>;
+  /**
+   * Stripe säger att en återbetalning som vi sparat som klar ändå misslyckades (till exempel Klarna). Raden ändras bara
+   * om den fortfarande är klar och hör till just den återbetalningen (stripeId): en sen händelse om ett tidigare försök
+   * får aldrig skriva över ett senare lyckat försök, och en stoppad rad förblir stoppad. True om en rad ändrades.
+   */
+  markeraAterbetalningMisslyckad(radId: string, stripeId: string, uppdaterad: string): Promise<boolean>;
   betalningar(arendeId: string): Promise<Betalningsrad[]>;
   /**
    * Återbetalningar att försöka igen: misslyckade, och – om fastnadeFore anges – väntande som inte har ändrats sedan
@@ -209,6 +215,12 @@ export function minnesLagring(minne: Minne = (globalt.__arendeMinne ??= tomtMinn
     async uppdateraBetalning(id, andring) {
       minne.betalningar = minne.betalningar.map((b) => (b.id === id ? { ...b, ...andring } : b));
     },
+    async markeraAterbetalningMisslyckad(radId, stripeId, uppdaterad) {
+      const traff = minne.betalningar.some((b) => b.id === radId && b.stripeId === stripeId && b.status === "klar");
+      if (!traff) return false;
+      minne.betalningar = minne.betalningar.map((b) => (b.id === radId ? { ...b, status: "misslyckad", uppdaterad } : b));
+      return true;
+    },
     async betalningar(arendeId) {
       return minne.betalningar.filter((b) => b.arendeId === arendeId).sort((a, b) => a.skapad.localeCompare(b.skapad)).map((b) => ({ ...b }));
     },
@@ -234,6 +246,12 @@ const tillSnake = (s: string) => s.replace(/[A-Z]/g, (b) => `_${b.toLowerCase()}
 const tillCamel = (s: string) => s.replace(/_([a-z0-9])/g, (_, b: string) => b.toUpperCase());
 const tillRad = (o: object) => Object.fromEntries(Object.entries(o).map(([k, v]) => [tillSnake(k), v]));
 const franRad = <T>(r: Record<string, unknown>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [tillCamel(k), v])) as T;
+
+/** Samma urval som arAktivt(). */
+const AKTIVA_FILTER =
+  "/halvhyra_arende?or=(status.in.(skickad,besvarad,vantar_betalning),and(status.eq.atgardad,betald.not.is.null,utfall.is.null),and(status.eq.obetald,betald.not.is.null))&select=*";
+/** Supabase (PostgREST) ger som mest så här många rader per anrop. */
+const SIDSTORLEK = 1000;
 
 /**
  * Tabellerna heter halvhyra_… eftersom Supabase-projektet delas med MarkPortfolio (se supabase/schema.sql).
@@ -288,10 +306,15 @@ export function supabaseLagring(url: string, nyckel: string, fetchFn: typeof fet
       await anrop("/halvhyra_bilaga", { method: "POST", body: tillRad(b), prefer: "return=minimal" });
     },
     bilagor: (arendeId) => rader<Bilaga>(`/halvhyra_bilaga?arende_id=eq.${id(arendeId)}&select=*&order=skapad.asc`),
-    aktiva: () =>
-      rader<Arende>(
-        "/halvhyra_arende?or=(status.in.(skickad,besvarad,vantar_betalning),and(status.eq.atgardad,betald.not.is.null,utfall.is.null),and(status.eq.obetald,betald.not.is.null))&select=*",
-      ),
+    async aktiva() {
+      // Supabase ger högst 1000 rader per anrop. Sida för sida i fast ordning (id), tills en sida är kortare än full.
+      const alla: Arende[] = [];
+      for (let start = 0; ; start += SIDSTORLEK) {
+        const sida = await rader<Arende>(`${AKTIVA_FILTER}&order=id.asc&limit=${SIDSTORLEK}&offset=${start}`);
+        alla.push(...sida);
+        if (sida.length < SIDSTORLEK) return alla;
+      }
+    },
     utgangna: (nu) => rader<Arende>(`/halvhyra_arende?status=eq.vantar_bekraftelse&bekrafta_giltig_till=lt.${id(nu)}&select=*`),
     async laggTillBetalning(b) {
       try {
@@ -311,6 +334,15 @@ export function supabaseLagring(url: string, nyckel: string, fetchFn: typeof fet
     },
     async uppdateraBetalning(radId, andring) {
       await anrop(`/halvhyra_betalning?id=eq.${id(radId)}`, { method: "PATCH", body: tillRad(andring), prefer: "return=minimal" });
+    },
+    async markeraAterbetalningMisslyckad(radId, stripeId, uppdaterad) {
+      // Villkoren i URL:en gör ändringen atomisk i databasen: ingen rad kommer tillbaka om raden inte längre är klar.
+      const svar = await anrop(`/halvhyra_betalning?id=eq.${id(radId)}&stripe_id=eq.${id(stripeId)}&status=eq.klar`, {
+        method: "PATCH",
+        body: tillRad({ status: "misslyckad", uppdaterad }),
+        prefer: "return=representation",
+      });
+      return Array.isArray(svar) && svar.length > 0;
     },
     betalningar: (arendeId) => rader<Betalningsrad>(`/halvhyra_betalning?arende_id=eq.${id(arendeId)}&select=*&order=skapad.asc`),
     async misslyckadeAterbetalningar(fastnadeFore) {

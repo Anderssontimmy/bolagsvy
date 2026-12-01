@@ -146,12 +146,15 @@ describe("mejl till ägaren", () => {
     expect(m.text).toContain("300 kr");
     expect(m.amne).toContain("abcde23456");
     expect(m.text).toContain("Vi försöker igen i morgon");
+    expect(m.text).toContain("Händer det igen: kontrollera betalningen i Stripe.");
   });
-  it("en återbetalning som Stripe avvisar för gott säger att vi inte försöker igen", () => {
+  it("en återbetalning som Stripe avvisar för gott säger att vi inte försöker igen, utan ett överflödigt sista stycke", () => {
     const m = mejlAterbetalningMisslyckades(a, 300, "x", true);
     expect(m.text).toContain("Vi försöker inte igen");
     expect(m.text).toContain("Stripe avvisar återbetalningen för gott – kontrollera i Stripe.");
     expect(m.text).not.toContain("Vi försöker igen i morgon");
+    expect(m.text).not.toContain("Händer det igen");
+    expect(m.text).toContain("Vidarebefordra inte det här mejlet");
   });
   it("alla mejl med granskningslänk varnar för att vidarebefordra dem, före länken", () => {
     const lank = "https://halvhyra.se/granska#g";

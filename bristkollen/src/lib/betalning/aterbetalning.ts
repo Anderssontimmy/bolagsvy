@@ -105,13 +105,22 @@ export async function skickaAterbetalning(
     // Stripe avvisar den för gott (till exempel redan återbetald): då stoppas raden, så att nattjobbet inte försöker
     // varje natt och ägaren inte mejlas varje gång.
     const slutgiltigt = meddelande.includes("(charge_already_refunded)") || meddelande.includes("(amount_too_large)");
-    const status = slutgiltigt ? "stoppad" : "misslyckad";
     const uppdaterad = new Date().toISOString();
-    await t.lagring.uppdateraBetalning(rad.id, { status, uppdaterad });
-    if (t.granskareEpost) {
+    // Utan granskare finns ingen att mejla (bara testläge: i drift kräver betalning en granskare), då räknas ägaren som underrättad.
+    const mejlaAgare = async () => {
+      if (!t.granskareEpost) return true;
       const lank = `${bas}/granska#${granskaToken(a.kortId, t.lankHemlighet)}`;
-      await mejla(t, t.granskareEpost, mejlAterbetalningMisslyckades(a, rad.belopp, lank, slutgiltigt), `aterbetalning-fel-${rad.id}-${uppdaterad.slice(0, 10)}`);
+      return mejla(t, t.granskareEpost, mejlAterbetalningMisslyckades(a, rad.belopp, lank, slutgiltigt), `aterbetalning-fel-${rad.id}-${uppdaterad.slice(0, 10)}`);
+    };
+    if (!slutgiltigt) {
+      await t.lagring.uppdateraBetalning(rad.id, { status: "misslyckad", uppdaterad });
+      await mejlaAgare();
+      return { ...rad, status: "misslyckad", uppdaterad };
     }
+    // Raden stoppas först när ägaren har fått veta det – annars hör ingen av sig om pengarna. Går mejlet inte iväg
+    // blir raden "misslyckad": nattjobbet försöker igen i morgon, får samma avvisning och mejlar igen.
+    const status = (await mejlaAgare()) ? "stoppad" : "misslyckad";
+    await t.lagring.uppdateraBetalning(rad.id, { status, uppdaterad });
     return { ...rad, status, uppdaterad };
   }
   const uppdaterad = new Date().toISOString();
@@ -121,11 +130,14 @@ export async function skickaAterbetalning(
   return { ...rad, status: "klar", stripeId: svar.id, uppdaterad };
 }
 
-async function mejla(t: AktivaTjanster, till: string, m: { amne: string; text: string }, nyckel: string) {
-  if (!t.epost) return; // testläge: inga mejl
+/** True om mejlet gick iväg (eller om inga mejl skickas, i testläge), false om det misslyckades. */
+async function mejla(t: AktivaTjanster, till: string, m: { amne: string; text: string }, nyckel: string): Promise<boolean> {
+  if (!t.epost) return true; // testläge: inga mejl
   try {
     await t.epost.skicka({ fran: t.fran, till: [till], amne: m.amne, text: m.text, idempotensnyckel: nyckel });
+    return true;
   } catch (e) {
     console.error("Mejl om återbetalning misslyckades:", e instanceof Error ? e.message : "okänt fel");
+    return false;
   }
 }

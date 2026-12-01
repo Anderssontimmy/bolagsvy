@@ -78,6 +78,28 @@ describe("minnesLagring", () => {
     expect((await l.misslyckadeAterbetalningar("2026-12-03T00:00:00.000Z")).map((b) => b.id)).toEqual(["r1", "r2"]);
     expect((await l.hamtaViaId(a.id))?.kortId).toBe(a.kortId);
   });
+  it("en sen händelse markerar bara en klar återbetalning med samma Stripe-id som misslyckad", async () => {
+    const l = minnesLagring(tomtMinne());
+    const ater = (id: string, status: Betalningsrad["status"], stripeId: string | null, orsak: Betalningsrad["orsak"]) =>
+      betalning({ id, typ: "aterbetalning", stripeId, status, orsak });
+    await l.laggTillBetalning(ater("r1", "klar", "re_B", "nej"));
+    await l.laggTillBetalning(ater("r2", "stoppad", "re_S", "manuell"));
+    await l.laggTillBetalning(ater("r3", "vantar", null, "utgatt"));
+    const status = async (id: string) => (await l.betalningar(exempelArende().id)).find((b) => b.id === id)?.status;
+    // Fel återbetalnings-id (en sen händelse om ett tidigare försök): raden är orörd.
+    expect(await l.markeraAterbetalningMisslyckad("r1", "re_A", "2026-12-03T10:00:00.000Z")).toBe(false);
+    expect(await status("r1")).toBe("klar");
+    // Stoppade och väntande rader ändras inte.
+    expect(await l.markeraAterbetalningMisslyckad("r2", "re_S", "2026-12-03T10:00:00.000Z")).toBe(false);
+    expect(await l.markeraAterbetalningMisslyckad("r3", "re_X", "2026-12-03T10:00:00.000Z")).toBe(false);
+    expect(await status("r2")).toBe("stoppad");
+    expect(await status("r3")).toBe("vantar");
+    // Rad som inte finns.
+    expect(await l.markeraAterbetalningMisslyckad("saknas", "re_B", "2026-12-03T10:00:00.000Z")).toBe(false);
+    // Rätt rad, rätt id, klar: blir misslyckad och uppdaterad.
+    expect(await l.markeraAterbetalningMisslyckad("r1", "re_B", "2026-12-03T10:00:00.000Z")).toBe(true);
+    expect((await l.betalningar(exempelArende().id)).find((b) => b.id === "r1")).toMatchObject({ status: "misslyckad", uppdaterad: "2026-12-03T10:00:00.000Z" });
+  });
   it("samma sorts återbetalning kan bara göras en gång per ärende, utom för dubbelbetalningar", async () => {
     const l = minnesLagring(tomtMinne());
     const ater = (id: string, orsak: Betalningsrad["orsak"]) =>
@@ -180,8 +202,27 @@ describe("supabaseLagring", () => {
     const { anrop, l } = falsk([]);
     await l.aktiva();
     expect(decodeURIComponent(anrop[0].url)).toBe(
-      "https://p.supabase.co/rest/v1/halvhyra_arende?or=(status.in.(skickad,besvarad,vantar_betalning),and(status.eq.atgardad,betald.not.is.null,utfall.is.null),and(status.eq.obetald,betald.not.is.null))&select=*",
+      "https://p.supabase.co/rest/v1/halvhyra_arende?or=(status.in.(skickad,besvarad,vantar_betalning),and(status.eq.atgardad,betald.not.is.null,utfall.is.null),and(status.eq.obetald,betald.not.is.null))&select=*&order=id.asc&limit=1000&offset=0",
     );
+  });
+  it("hämtar aktiva ärenden sida för sida, eftersom Supabase högst ger 1000 rader per anrop", async () => {
+    const anrop: string[] = [];
+    const sidor = [Array.from({ length: 1000 }, (_, i) => ({ id: `a${i}`, kort_id: `k${i}` })), [{ id: "a1000" }, { id: "a1001" }, { id: "a1002" }]];
+    const fetchFn = (async (url: string) => {
+      anrop.push(url);
+      return new Response(JSON.stringify(sidor[anrop.length - 1] ?? []), { status: 200 });
+    }) as unknown as typeof fetch;
+    const alla = await supabaseLagring("https://p.supabase.co", "sb_secret", fetchFn).aktiva();
+    expect(alla).toHaveLength(1003);
+    expect(alla[0]).toMatchObject({ id: "a0", kortId: "k0" });
+    expect(anrop).toHaveLength(2);
+    expect(anrop.map((u) => u.match(/limit=(\d+)&offset=(\d+)$/)?.slice(1))).toEqual([["1000", "0"], ["1000", "1000"]]);
+  });
+  it("en sida med exakt 1000 rader följs av ett anrop till, som kan vara tomt", async () => {
+    let n = 0;
+    const fetchFn = (async () => new Response(JSON.stringify(++n === 1 ? Array.from({ length: 1000 }, (_, i) => ({ id: `a${i}` })) : []), { status: 200 })) as unknown as typeof fetch;
+    expect(await supabaseLagring("https://p.supabase.co", "sb_secret", fetchFn).aktiva()).toHaveLength(1000);
+    expect(n).toBe(2);
   });
   it("sparar betalningar med on_conflict på stripe_id och känner igen dubbletter", async () => {
     const ny = falsk([{ id: "b1" }]);
@@ -209,6 +250,19 @@ describe("supabaseLagring", () => {
     await l.uppdateraBetalning("r1", { status: "klar", stripeId: "re_1" });
     expect(anrop[0].url).toBe("https://p.supabase.co/rest/v1/halvhyra_betalning?typ=eq.aterbetalning&status=eq.misslyckad&select=*&order=skapad.asc");
     expect(anrop[1]).toMatchObject({ url: "https://p.supabase.co/rest/v1/halvhyra_betalning?id=eq.r1", method: "PATCH", body: { status: "klar", stripe_id: "re_1" } });
+  });
+  it("markerar en återbetalning som misslyckad bara om raden är klar och har samma Stripe-id", async () => {
+    const traff = falsk([{ id: "r1" }]);
+    expect(await traff.l.markeraAterbetalningMisslyckad("r1", "re_B", "2026-12-03T10:00:00.000Z")).toBe(true);
+    expect(traff.anrop[0]).toMatchObject({
+      url: "https://p.supabase.co/rest/v1/halvhyra_betalning?id=eq.r1&stripe_id=eq.re_B&status=eq.klar",
+      method: "PATCH",
+      prefer: "return=representation",
+      body: { status: "misslyckad", uppdaterad: "2026-12-03T10:00:00.000Z" },
+    });
+    // Ingen rad kom tillbaka: villkoren stämde inte.
+    expect(await falsk([]).l.markeraAterbetalningMisslyckad("r1", "re_A", "2026-12-03T10:00:00.000Z")).toBe(false);
+    expect(await falsk(null).l.markeraAterbetalningMisslyckad("r1", "re_A", "2026-12-03T10:00:00.000Z")).toBe(false);
   });
   it("tar med återbetalningar som fastnat som väntande före en viss tid, med tidsvärdet citerat", async () => {
     const { anrop, l } = falsk([]);

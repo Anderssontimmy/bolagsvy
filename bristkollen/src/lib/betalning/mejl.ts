@@ -268,11 +268,11 @@ export function mejlAterbetalningMisslyckades(
   const fortsattning = slutgiltigt
     ? "Stripe avvisar återbetalningen för gott – kontrollera i Stripe. Vi försöker inte igen."
     : "Vi försöker igen i morgon.";
+  // Det sista stycket hör till ett fel som kan lösa sig själv. Vid ett slutgiltigt fel står redan allt i meningen ovan.
+  const handerIgen = slutgiltigt ? "" : "\n\nHänder det igen: kontrollera betalningen i Stripe.";
   return {
     amne: `Återbetalning misslyckades: ärende ${a.kortId}`,
-    text: `En återbetalning på ${kronor(belopp)} till ${a.kundNamn} (ärende ${a.kortId}) misslyckades hos Stripe. ${fortsattning}
-
-Händer det igen: kontrollera betalningen i Stripe.
+    text: `En återbetalning på ${kronor(belopp)} till ${a.kundNamn} (ärende ${a.kortId}) misslyckades hos Stripe. ${fortsattning}${handerIgen}
 
 ${VIDAREBEFORDRA_INTE}
 
