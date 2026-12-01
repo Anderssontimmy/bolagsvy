@@ -130,25 +130,6 @@ Filer: `src/lib/anmalan/brev.ts` (texterna), `src/components/AnmalanFormular.tsx
       Vi använder inte deras namn, logga, bilder, texter eller betalda typsnitt. Finns det risk att det räknas som en
       förväxlingsbar efterbildning (14 § marknadsföringslagen)?
 
-## Öppna frågor
-
-1. **Krävs inkassotillstånd från Finansinspektionen för fas 5?**
-   *Notis från utvecklingen:* tillstånd enligt inkassolagen (1974:182) har hittills getts av Integritetsskyddsmyndigheten
-   (IMY). Det har funnits förslag om att flytta tillsynen till Finansinspektionen. Bekräfta vilken myndighet som gäller
-   och om no cure, no pay med ombud räknas som inkassoverksamhet.
-2. **Prövas tvister om hyresnedsättning i hyresnämnden eller i tingsrätten, och vilken preskriptionstid gäller
-   (12 kap. 61 § JB)?** Svaret påverkar artikeln "Får jag hålla inne hyran?" och vägledningen i fas 3. Kalkylatorn
-   varnar i dag inte för gamla anmälningsdatum.
-
-### Fler frågor som dök upp under bygget
-
-3. Fas 2: får vi skicka anmälan till hyresvärden *för* hyresgästens räkning från vår e-posttjänst? Gäller den som
-   hyresgästens egen skriftliga anmälan?
-4. Fas 2: hur länge får eller bör vi spara utskick och bevis om hyresgästen ber om radering, när de kan behövas som
-   bevis i en tvist?
-5. Fas 4: räcker ett aktivt val för att visa "grannar på din adress har anmält samma brist", om vi bara visar antal och
-   bara när minst 3 har anmält?
-
 ## 8. Betalning med garanti (byggd 2026-11-30, inte påslagen)
 
 Spec: `docs/superpowers/specs/2026-11-30-betalning-design.md`. Betalningen slås på först när punkterna nedan är klara.
@@ -170,3 +151,22 @@ Spec: `docs/superpowers/specs/2026-11-30-betalning-design.md`. Betalningen slås
       den formuleras om för kravet?
 - [ ] **Bristen finns kvar:** kravet gäller till dagen kravet togs fram, men skickas när ägaren har granskat (kan vara
       senare). Brevet förbehåller inte rätten till nedsättning för tiden efter det. Behövs ett sådant förbehåll?
+
+## Öppna frågor
+
+1. **Krävs inkassotillstånd från Finansinspektionen för fas 5?**
+   *Notis från utvecklingen:* tillstånd enligt inkassolagen (1974:182) har hittills getts av Integritetsskyddsmyndigheten
+   (IMY). Det har funnits förslag om att flytta tillsynen till Finansinspektionen. Bekräfta vilken myndighet som gäller
+   och om no cure, no pay med ombud räknas som inkassoverksamhet.
+2. **Prövas tvister om hyresnedsättning i hyresnämnden eller i tingsrätten, och vilken preskriptionstid gäller
+   (12 kap. 61 § JB)?** Svaret påverkar artikeln "Får jag hålla inne hyran?" och vägledningen i fas 3. Kalkylatorn
+   varnar i dag inte för gamla anmälningsdatum.
+
+### Fler frågor som dök upp under bygget
+
+3. Fas 2: får vi skicka anmälan till hyresvärden *för* hyresgästens räkning från vår e-posttjänst? Gäller den som
+   hyresgästens egen skriftliga anmälan?
+4. Fas 2: hur länge får eller bör vi spara utskick och bevis om hyresgästen ber om radering, när de kan behövas som
+   bevis i en tvist?
+5. Fas 4: räcker ett aktivt val för att visa "grannar på din adress har anmält samma brist", om vi bara visar antal och
+   bara när minst 3 har anmält?

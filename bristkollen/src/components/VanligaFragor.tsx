@@ -83,8 +83,10 @@ const fragor: { fraga: string; svar: ReactNode }[] = [
     fraga: "Är det här juridisk rådgivning? Driver ni mitt ärende?",
     svar: (
       <p>
-        Nej. Vi ger allmän information och verktyg. Du skickar själv din anmälan och dina krav till hyresvärden. Vi
-        driver inte in pengar åt någon. Behöver du råd i ditt eget fall, kontakta en jurist.
+        Nej. Vi ger allmän information och verktyg, och kan skicka en skriftlig anmälan i ditt namn när du ber oss om
+        det. Om vi tar betalt för ärendet skickar vi också ett krav på hyresnedsättning i ditt namn. Vi förhandlar inte
+        åt dig och företräder dig inte i hyresnämnden eller domstol. Behöver du råd i ditt eget fall, kontakta en
+        jurist.
       </p>
     ),
   },

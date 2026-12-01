@@ -62,8 +62,8 @@ loggar en varning. Sätt alltid båda innan lansering.
 ### Vi sköter ärendet – tre lägen
 
 Kunden berättar om bristen på `/anmal`. Vi skickar den skriftliga anmälan till hyresvärden i kundens namn, blir
-kontaktperson, tar emot svaren, påminner när svar dröjer och mejlar kunden när något händer. Vi kräver inga pengar och
-förhandlar inte. Design: `docs/superpowers/specs/2026-11-27-vi-skoter-arendet-design.md`, byggplan:
+kontaktperson, tar emot svaren, påminner när svar dröjer och mejlar kunden när något händer. Vi förhandlar inte. Med
+betalning på (se nedan) tar vi också betalt och skickar ett krav på hyresnedsättning. Design: `docs/superpowers/specs/2026-11-27-vi-skoter-arendet-design.md`, byggplan:
 `docs/superpowers/plans/2026-11-27-vi-skoter-arendet.md`.
 
 | Läge  | När | Vad händer |

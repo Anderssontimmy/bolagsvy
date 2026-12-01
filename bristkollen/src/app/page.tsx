@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { connection } from "next/server";
 import { Kalkylator } from "@/components/Kalkylator";
 import { betalningPa, utskickLage } from "@/lib/arende/tjanst";
 import { SaFunkarDet } from "@/components/SaFunkarDet";
@@ -9,7 +10,9 @@ import { knappPrimar, Pil } from "@/components/knappar";
 import { SidHero } from "@/components/SidHero";
 import { ARTIKLAR } from "@/content/artiklar";
 
-export default function Startsida() {
+export default async function Startsida() {
+  // Läget (inställningar och hemligheter) finns först vid körning, så sidan byggs inte i förväg.
+  await connection();
   const aktiv = utskickLage() !== "av";
   return (
     <>
