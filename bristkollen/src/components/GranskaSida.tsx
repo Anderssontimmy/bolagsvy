@@ -568,7 +568,7 @@ export function GranskaSida() {
               className={inmatning}
             />
             {/* Finns alltid i sidan, tom tills bekräftelsen öppnas, så att texten läses upp. */}
-            <p aria-live="polite" className="font-semibold">
+            <p id="ja-konsekvens" aria-live="polite" className="font-semibold">
               {jaText}
             </p>
             {bekrafta === "ja" ? (
@@ -578,6 +578,7 @@ export function GranskaSida() {
                   id="ja-bekrafta"
                   onClick={() => utfor("utfall_ja", { handling: "utfall", utfall: "ja", belopp: utfallBelopp })}
                   disabled={arbetar !== ""}
+                  aria-describedby="ja-konsekvens"
                   className={`${knappPrimar} disabled:opacity-70`}
                 >
                   {arbetar === "utfall_ja" ? "Sparar …" : "Bekräfta: hyresvärden sa ja"}

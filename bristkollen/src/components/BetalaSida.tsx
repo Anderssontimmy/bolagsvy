@@ -171,6 +171,7 @@ export function BetalaSida() {
           Betalningen är inte bekräftad än
         </h2>
         <p>Vi har inte fått bekräftelsen från Stripe än. Betala inte igen – det kan ta en stund. Kontrollera igen om en minut.</p>
+        <p>Misslyckades betalningen? Öppna länken från mejlet igen, så kan du betala på nytt.</p>
         <button type="button" onClick={kontrolleraIgen} disabled={kontrollerar} className={`${knappSekundar} disabled:opacity-70`}>
           {kontrollerar ? "Kontrollerar …" : "Kontrollera igen"}
         </button>
@@ -195,7 +196,7 @@ export function BetalaSida() {
           {vy.status === "avbruten" ? "Ärendet är avslutat" : "Tack! Betalningen är klar."}
         </h2>
         <p>
-          {vy.status === "vantar_betalning"
+          {vy.status === "vantar_betalning" || vy.status === "obetald"
             ? `Vi skickar anmälan till ${vy.hyresvardNamn} nu. Du får ett mejl med kvitto när den är skickad.`
             : vy.status === "avbruten"
               ? "Ärendet är avslutat och pengarna betalas tillbaka."
