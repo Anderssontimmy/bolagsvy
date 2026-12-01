@@ -4592,26 +4592,62 @@ Lägg till importen:
 import { skickaAterbetalning } from "@/lib/betalning/aterbetalning";
 ```
 
+Lägg också till importen `import { taEmotBetalning } from "@/lib/betalning/betalning";`.
+
+I loopen över `t.lagring.aktiva()`, lägg till först i `try`-blocket (före `hantera(... dagligKontroll ...)`) ett skyddsnät för betalningar som registrerats men där ärendet aldrig hann markeras som betalt (till exempel om Stripe gav upp sina nya försök):
+
+```ts
+      if (t.betalning && a.status === "vantar_betalning" && !a.betald) {
+        const egen = (await t.lagring.betalningar(a.id)).find((r) => r.typ === "betalning" && r.orsak === null);
+        if (egen?.stripeId && egen.stripeBetalning) {
+          // Samma räddning som när Stripe skickar händelsen igen: betald sparas och anmälan skickas.
+          await taEmotBetalning(t, a, { sessionId: egen.stripeId, betalningsId: egen.stripeBetalning, belopp: egen.belopp }, brand.url);
+          behandlade++;
+          continue;
+        }
+      }
+```
+
 Ersätt raden `  return Response.json({ raderade, behandlade, fel });` med:
 
 ```ts
   let aterbetalningar = 0;
   if (t.betalning) {
     // Misslyckade, plus väntande som fastnat i mer än en timme. Stripe kontrolleras först (kontrolleraForst).
+    // Det här är enda vägen för återbetalningar som fastnat – därför felhantering per rad, så att ett fel inte
+    // stoppar resten.
     const fastnadeFore = new Date(nu.getTime() - 60 * 60 * 1000).toISOString();
     for (const rad of await t.lagring.misslyckadeAterbetalningar(fastnadeFore)) {
-      const a = rad.arendeId ? await t.lagring.hamtaViaId(rad.arendeId) : null;
-      if (!a) {
-        console.error(`Återbetalning ${rad.id} saknar ärende – kontrollera i Stripe.`);
+      try {
+        const a = rad.arendeId ? await t.lagring.hamtaViaId(rad.arendeId) : null;
+        if (!a) {
+          console.error(`Återbetalning ${rad.id} saknar ärende – kontrollera i Stripe.`);
+          fel++;
+          continue;
+        }
+        if ((await skickaAterbetalning(t, a, rad, brand.url, true)).status === "klar") aterbetalningar++;
+        else fel++;
+      } catch (e) {
         fel++;
-        continue;
+        console.error(`Nytt försök med återbetalning ${rad.id} misslyckades:`, e instanceof Error ? e.message : "okänt fel");
       }
-      if ((await skickaAterbetalning(t, a, rad, brand.url, true)).status === "klar") aterbetalningar++;
-      else fel++;
     }
   }
   return Response.json({ raderade, behandlade, aterbetalningar, fel });
 ```
+
+**Återbetalningar som aldrig kan lyckas.** Lägg till status `stoppad` för återbetalningsrader som Stripe avvisar för gott (felkoderna `charge_already_refunded` och `amount_too_large`), så att de inte försöks igen varje natt med ett nytt mejl till ägaren varje gång:
+
+- `src/lib/arende/lagring.ts`: `status: "klar" | "vantar" | "misslyckad" | "stoppad";` i `Betalningsrad`.
+- `supabase/2026-11-30-betalning.sql` (inom `begin;` … `commit;`) och `supabase/schema.sql`: ändra statuskontrollen i `halvhyra_betalning` till `check (status in ('klar', 'vantar', 'misslyckad', 'stoppad'))`. Tabellen kan redan finnas, så lägg dessutom till (i båda filerna, efter `create table`): `alter table public.halvhyra_betalning drop constraint if exists halvhyra_betalning_status_check;` och `alter table public.halvhyra_betalning add constraint halvhyra_betalning_status_check check (status in ('klar', 'vantar', 'misslyckad', 'stoppad'));`.
+- `src/lib/betalning/aterbetalning.ts`, i `catch` i `skickaAterbetalning`: om felmeddelandet innehåller `(charge_already_refunded)` eller `(amount_too_large)` sätts status `stoppad` i stället för `misslyckad`. Ägaren får då mejlet en gång, med tillägget "Stripe avvisar återbetalningen för gott – kontrollera i Stripe. Vi försöker inte igen." (lägg till en valfri parameter `slutgiltigt?: boolean` till `mejlAterbetalningMisslyckades` som byter ut meningen "Vi försöker igen i morgon." mot den texten).
+- `misslyckadeAterbetalningar` påverkas inte (den hämtar bara `misslyckad` och fastnade `vantar`).
+
+Lägg till tester:
+- `route.test.ts`: ett ärende i `vantar_betalning` utan `betald` men med en egen betalningsrad → efter körningen är ärendet `skickad` och `betald` är satt.
+- `route.test.ts`: två misslyckade återbetalningsrader där den första ärendet saknas (`arendeId: null`) och den andra är giltig → körningen fortsätter, den andra blir `klar`, svaret har `fel: 1` och `aterbetalningar: 1`.
+- `aterbetalning.test.ts`: en låtsas-Stripe som kastar `Error("Stripe svarade 400 (charge_already_refunded)")` → raden blir `stoppad`, ägaren får ett mejl med "Vi försöker inte igen", och `misslyckadeAterbetalningar()` tar inte med raden.
+- `mejl.test.ts`: `mejlAterbetalningMisslyckades(a, 300, "x", true)` innehåller "Vi försöker inte igen" och inte "Vi försöker igen i morgon".
 
 - [ ] **Step 4: Kör testerna**
 
@@ -4621,7 +4657,7 @@ Expected: PASS och grönt.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/app/api/cron/dagligen
+git add src/app/api/cron/dagligen src/lib/arende/lagring.ts src/lib/betalning/aterbetalning.ts src/lib/betalning/aterbetalning.test.ts src/lib/betalning/mejl.ts src/lib/betalning/mejl.test.ts supabase/2026-11-30-betalning.sql supabase/schema.sql
 git commit -m "feat(halvhyra): nattjobbet sköter betalningstid, krav, garanti och nya återbetalningsförsök" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
