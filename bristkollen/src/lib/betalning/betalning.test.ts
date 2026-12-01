@@ -10,6 +10,7 @@ import type { StripeAnrop } from "./stripe";
 const BAS = "https://halvhyra.se";
 const vantar = () => exempelArende({ status: "vantar_betalning", pris: 600, prisSatt: "2026-12-01", betalaSenast: "2026-12-15" });
 const BETALNING = { sessionId: "cs_1", betalningsId: "pi_1", belopp: 600 };
+const vanta = (ms: number) => new Promise((klart) => setTimeout(klart, ms));
 
 async function med(a = vantar(), felPa?: (m: Mejl) => boolean) {
   const skickat: Mejl[] = [];
@@ -119,6 +120,73 @@ describe("taEmotBetalning", () => {
     expect(svar.sort()).toEqual(["dubbel", "ny"]);
     expect(logg.filter((x) => x.typ === "aterbetalning")).toHaveLength(1);
     expect((await t.lagring.betalningar(a.id)).filter((r) => r.typ === "betalning" && r.orsak === null)).toHaveLength(1);
+  });
+  it("samma session samtidigt: första anropet får fel när betald sparas, det andra (dubbletten) räddar betalningen", async () => {
+    const { t: t0, a, skickat } = await med();
+    // A: raden sparas direkt men betald misslyckas efter en paus. B läste raderna före A:s rad och försöker spara efter.
+    const tA = {
+      ...t0,
+      lagring: {
+        ...t0.lagring,
+        uppdatera: async (id: string, andring: Partial<Arende>) => {
+          await vanta(30);
+          if ("betald" in andring) throw new Error("Supabase svarade 503");
+          return t0.lagring.uppdatera(id, andring);
+        },
+      },
+    };
+    const tB = {
+      ...t0,
+      lagring: {
+        ...t0.lagring,
+        laggTillBetalning: async (rad: Betalningsrad) => {
+          await vanta(10);
+          return t0.lagring.laggTillBetalning(rad);
+        },
+      },
+    };
+    const [ra, rb] = await Promise.allSettled([taEmotBetalning(tA, a, BETALNING, BAS), taEmotBetalning(tB, a, BETALNING, BAS)]);
+    expect(ra.status).toBe("rejected");
+    expect(rb).toMatchObject({ status: "fulfilled", value: "redan" });
+    const efter = (await t0.lagring.hamtaViaId(a.id))!;
+    expect(efter.status).toBe("skickad");
+    expect(efter.betald).toBe((await t0.lagring.betalningar(a.id))[0].skapad);
+    expect((await t0.lagring.betalningar(a.id)).filter((r) => r.typ === "betalning")).toHaveLength(1);
+    expect(skickat.filter((m) => m.idempotensnyckel === `anmalan-${a.id}`)).toHaveLength(1);
+  });
+  it("samma dubbelbetalning samtidigt: första anropet får fel när återbetalningsraden sparas, dubbletten betalar tillbaka", async () => {
+    const { t: t0, a, logg } = await med();
+    await taEmotBetalning(t0, a, BETALNING, BAS);
+    const betald = (await t0.lagring.hamtaViaId(a.id))!;
+    const dubbel = { sessionId: "cs_2", betalningsId: "pi_2", belopp: 600 };
+    const tA = {
+      ...t0,
+      lagring: {
+        ...t0.lagring,
+        laggTillBetalning: async (rad: Betalningsrad) => {
+          if (rad.typ === "aterbetalning") {
+            await vanta(30);
+            throw new Error("Supabase svarade 503");
+          }
+          return t0.lagring.laggTillBetalning(rad);
+        },
+      },
+    };
+    const tB = {
+      ...t0,
+      lagring: {
+        ...t0.lagring,
+        laggTillBetalning: async (rad: Betalningsrad) => {
+          if (rad.typ === "betalning") await vanta(10);
+          return t0.lagring.laggTillBetalning(rad);
+        },
+      },
+    };
+    const [ra, rb] = await Promise.allSettled([taEmotBetalning(tA, betald, dubbel, BAS), taEmotBetalning(tB, betald, dubbel, BAS)]);
+    expect(ra.status).toBe("rejected");
+    expect(rb).toMatchObject({ status: "fulfilled", value: "redan" });
+    expect(logg).toMatchObject([{ typ: "aterbetalning", in_: { betalning: "pi_2", belopp: 600 } }]);
+    expect((await t0.lagring.betalningar(a.id)).filter((r) => r.typ === "aterbetalning")).toMatchObject([{ orsak: "dubbel", stripeBetalning: "pi_2", status: "klar" }]);
   });
   it("dubbelbetalningen finns men återbetalningsraden kunde inte sparas: nästa försök betalar tillbaka en gång, därefter aldrig mer", async () => {
     const { t: t0, a, logg } = await med();

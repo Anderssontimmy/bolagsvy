@@ -30,24 +30,49 @@ const nyRad = (a: Arende, b: InBetalning, orsak: "dubbel" | null, nu: string): B
   uppdaterad: nu,
 });
 
+const arSessionensBetalning = (sessionId: string) => (r: Betalningsrad) => r.typ === "betalning" && r.stripeId === sessionId;
+
+/**
+ * Gör klart det som saknas för en betalning som redan finns i databasen. Ett tidigare försök (eller ett annat anrop
+ * som just nu får fel) kan ha stannat halvvägs, och Stripe skickar kanske inte om händelsen.
+ */
+async function slutfor(t: AktivaTjanster, a: Arende, rad: Betalningsrad, rader: Betalningsrad[], bas: string): Promise<void> {
+  if (rad.orsak === null && (a.status === "vantar_betalning" || a.status === "obetald")) {
+    // Betalningen finns men betald kunde inte sparas: sätt den nu, från betalningens egen tid.
+    const betald = a.betald ?? rad.skapad;
+    if (!a.betald) await t.lagring.uppdatera(a.id, { betald });
+    await hantera(t, { ...a, betald }, { typ: "betald", nu: new Date().toISOString(), idag: idagSverige() }, bas);
+  }
+  const harAterbetalning = rader.some(
+    (r) => r.typ === "aterbetalning" && r.orsak === "dubbel" && r.stripeBetalning === rad.stripeBetalning,
+  );
+  if (rad.orsak === "dubbel" && !harAterbetalning && rad.stripeBetalning) {
+    // Dubbelbetalningen sparades men återbetalningen kom aldrig så långt som till databasen.
+    await aterbetala(t, a, { orsak: "dubbel", belopp: rad.belopp, betalningsId: rad.stripeBetalning }, bas);
+  }
+}
+
+/**
+ * Databasen sa att sessionens betalning redan finns, eftersom ett annat anrop sparade den just nu. Det anropet kan
+ * fortfarande få fel, och Stripe räknar inte om händelsen när något av anropen svarat 200. Därför läses ärendet och
+ * raderna om (anropets egen kopia är äldre än det andra anropets rad) och det som saknas görs klart.
+ * Är det andra anropet i full gång gör det mesta redan: anmälan har samma idempotensnyckel hos Resend, och en
+ * återbetalning som redan väntar eller är klar skickas inte igen.
+ */
+async function raddaDubblett(t: AktivaTjanster, a: Arende, sessionId: string, bas: string): Promise<boolean> {
+  const rader = await t.lagring.betalningar(a.id);
+  const rad = rader.find(arSessionensBetalning(sessionId));
+  if (!rad) return false;
+  await slutfor(t, (await t.lagring.hamtaViaId(a.id)) ?? a, rad, rader, bas);
+  return true;
+}
+
 export async function taEmotBetalning(t: AktivaTjanster, a: Arende, b: InBetalning, bas: string): Promise<"ny" | "redan" | "dubbel"> {
   const rader = await t.lagring.betalningar(a.id);
-  const tidigare = rader.find((r) => r.typ === "betalning" && r.stripeId === b.sessionId);
+  const tidigare = rader.find(arSessionensBetalning(b.sessionId));
   if (tidigare) {
-    // Stripe skickade samma händelse igen, eller ett tidigare försök stannade halvvägs. Gör klart det som saknas.
-    if (tidigare.orsak === null && (a.status === "vantar_betalning" || a.status === "obetald")) {
-      // Betalningen finns men betald kunde inte sparas förra gången: sätt den nu, från betalningens egen tid.
-      const betald = a.betald ?? tidigare.skapad;
-      if (!a.betald) await t.lagring.uppdatera(a.id, { betald });
-      await hantera(t, { ...a, betald }, { typ: "betald", nu: new Date().toISOString(), idag: idagSverige() }, bas);
-    }
-    const harAterbetalning = rader.some(
-      (r) => r.typ === "aterbetalning" && r.orsak === "dubbel" && r.stripeBetalning === tidigare.stripeBetalning,
-    );
-    if (tidigare.orsak === "dubbel" && !harAterbetalning && tidigare.stripeBetalning) {
-      // Dubbelbetalningen sparades men återbetalningen kom aldrig så långt som till databasen.
-      await aterbetala(t, a, { orsak: "dubbel", belopp: tidigare.belopp, betalningsId: tidigare.stripeBetalning }, bas);
-    }
+    // Stripe skickade samma händelse igen, eller ett tidigare försök stannade halvvägs.
+    await slutfor(t, a, tidigare, rader, bas);
     return "redan";
   }
 
@@ -60,12 +85,14 @@ export async function taEmotBetalning(t: AktivaTjanster, a: Arende, b: InBetalni
     }
     // Databasen sa nej. Antingen är det samma webhook som redan registreras i ett annat anrop, eller så har en annan
     // session redan tagit platsen som ärendets betalning (och den här är en dubbelbetalning).
-    const nuvarande = await t.lagring.betalningar(a.id);
-    if (nuvarande.some((r) => r.typ === "betalning" && r.stripeId === b.sessionId)) return "redan";
+    if (await raddaDubblett(t, a, b.sessionId, bas)) return "redan";
   }
 
   // Dubbelbetalning: spara den (med ny rad) och betala tillbaka just den betalningen.
-  if ((await t.lagring.laggTillBetalning(nyRad(a, b, "dubbel", nu))) === "dubblett") return "redan";
+  if ((await t.lagring.laggTillBetalning(nyRad(a, b, "dubbel", nu))) === "dubblett") {
+    await raddaDubblett(t, a, b.sessionId, bas);
+    return "redan";
+  }
   await aterbetala(t, a, { orsak: "dubbel", belopp: b.belopp, betalningsId: b.betalningsId }, bas);
   return "dubbel";
 }

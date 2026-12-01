@@ -82,13 +82,21 @@ export function exempelArende(over: Partial<Arende> = {}): Arende {
   };
 }
 
-/** Låtsas-e-post som sparar det som "skickas". felPa gör att vissa mejl misslyckas. */
+/**
+ * Låtsas-e-post som sparar det som "skickas". felPa gör att vissa mejl misslyckas.
+ * Som hos Resend skickas ett mejl med en idempotensnyckel som redan använts inte igen: det ger samma id tillbaka.
+ */
 export function falskEpost(skickat: Mejl[] = [], felPa?: (m: Mejl) => boolean): Epost {
+  const redan = new Map<string, string>();
   return {
     async skicka(m) {
       if (felPa?.(m)) throw new Error("Resend svarade 500");
+      const tidigare = redan.get(m.idempotensnyckel);
+      if (tidigare) return { id: tidigare };
       skickat.push(m);
-      return { id: `e-${skickat.length}` };
+      const id = `e-${skickat.length}`;
+      redan.set(m.idempotensnyckel, id);
+      return { id };
     },
   };
 }
