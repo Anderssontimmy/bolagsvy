@@ -17,7 +17,7 @@ import {
   mejlUtfallNej,
   type Saljare,
 } from "@/lib/betalning/mejl";
-import { ARTIKEL, HYRAN, avslut, hej } from "./mejldelar";
+import { ARTIKEL, HYRAN, VIDAREBEFORDRA_INTE, avslut, hej } from "./mejldelar";
 import type { Arende, KundMejl } from "./status";
 
 type K = Pick<
@@ -99,7 +99,7 @@ Brist: ${BRISTTYPER.find((b) => b.id === a.brist)?.namn ?? a.brist}${a.temperatu
 Sedan: ${datumText(a.sedan)}
 Bilagor: ${antalFoton === 1 ? "1 foto" : `${antalFoton} foton`}${antalFoton > 0 ? " (bifogade och på granskningssidan)" : ""}
 
-Vidarebefordra inte det här mejlet – länken ger full tillgång till ärendet.
+${VIDAREBEFORDRA_INTE}
 
 Granska och skicka, eller avvisa, här:
 ${lank}

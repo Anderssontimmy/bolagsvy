@@ -113,6 +113,8 @@ async function vy(t: AktivaTjanster, kortId: string, bas: string) {
     foton: await Promise.all(foton.map(async (b) => ({ id: b.id, filnamn: b.filnamn, lank: await t.filer.lank(b.sokvag) }))),
     // Prissätts bara om betalning är på OCH kunden godkände uppdraget med krav.
     betalningPa: t.betalning !== null && arUppdragMedKrav(a.uppdragVersion),
+    // Kunden har godkänt uppdraget med betalning: ärendet skickas aldrig gratis, så sidan döljer "Skicka till hyresvärden".
+    uppdragMedKrav: arUppdragMedKrav(a.uppdragVersion),
     manadshyra: a.manadshyra,
     prisforslag: prisforslag(a),
     pris: a.pris,

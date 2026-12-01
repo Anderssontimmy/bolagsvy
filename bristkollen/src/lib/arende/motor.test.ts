@@ -4,6 +4,7 @@ import type { StripeAnrop } from "@/lib/betalning/stripe";
 import type { Mejl } from "@/lib/epost";
 import { hantera, taEmotSvar } from "./motor";
 import { exempelArende, falskEpost, testBetalning, testTjanster } from "./testdata";
+import { UPPDRAG_MED_KRAV_VERSION } from "./validering";
 
 const BAS = "https://halvhyra.se";
 const BEKRAFTAD = { typ: "bekraftad" as const, nu: "2026-12-01T09:00:00.000Z", idag: "2026-12-01", granskning: false };
@@ -149,6 +150,22 @@ describe("granskning av ägaren", () => {
     await hantera(t, a, GRANSKNING, BAS);
     expect(skickat[0]).toMatchObject({ till: [AGARE], idempotensnyckel: `granska-${a.id}` });
     expect(skickat[0].svarTill).toBeUndefined();
+  });
+  it("ett ärende med uppdraget med krav får ingen svarsadress till kunden, ens när betalning är av", async () => {
+    const skickat: Mejl[] = [];
+    const t = testTjanster({ epost: falskEpost(skickat), granskareEpost: AGARE });
+    const a = await medFoto(t);
+    await t.lagring.uppdatera(a.id, { uppdragVersion: UPPDRAG_MED_KRAV_VERSION });
+    await hantera(t, { ...a, uppdragVersion: UPPDRAG_MED_KRAV_VERSION }, GRANSKNING, BAS);
+    expect(skickat[0]).toMatchObject({ till: [AGARE], idempotensnyckel: `granska-${a.id}` });
+    expect(skickat[0].svarTill).toBeUndefined();
+  });
+  it("ett gratisärende utan betalning får svarsadressen till kunden", async () => {
+    const skickat: Mejl[] = [];
+    const t = testTjanster({ epost: falskEpost(skickat), granskareEpost: AGARE });
+    const a = await medFoto(t);
+    await hantera(t, a, GRANSKNING, BAS);
+    expect(skickat[0].svarTill).toEqual([a.kundEpost]);
   });
   it("sparar inget om mejlet till granskaren misslyckas", async () => {
     const t = testTjanster({ epost: falskEpost([], (m) => m.till[0] === AGARE), granskareEpost: AGARE });

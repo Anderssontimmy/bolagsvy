@@ -146,4 +146,17 @@ describe("mejl till ägaren", () => {
     expect(m.text).toContain("300 kr");
     expect(m.amne).toContain("abcde23456");
   });
+  it("alla mejl med granskningslänk varnar för att vidarebefordra dem, före länken", () => {
+    const lank = "https://halvhyra.se/granska#g";
+    const varning = "Vidarebefordra inte det här mejlet – länken ger full tillgång till ärendet.";
+    const mejl = [
+      mejlGranskareKrav(exempelArende({ ...a, kravStatus: "vantar_granskning" }), lank),
+      mejlGranskareVarning(a, lank),
+      mejlAterbetalningMisslyckades(a, 300, lank),
+    ];
+    for (const m of mejl) {
+      expect(m.text).toContain(varning);
+      expect(m.text.indexOf(varning)).toBeLessThan(m.text.indexOf(lank));
+    }
+  });
 });

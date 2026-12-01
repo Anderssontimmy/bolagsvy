@@ -249,7 +249,7 @@ describe("betalning på (testläge)", () => {
   it("granskas alltid när betalning är på, även utan GRANSKARE_EPOST", async () => {
     const { g } = await granskasMedBetalning();
     const vy = await (await json(granska, { token: g })).json();
-    expect(vy).toMatchObject({ status: "vantar_granskning", betalningPa: true, manadshyra: 8000 });
+    expect(vy).toMatchObject({ status: "vantar_granskning", betalningPa: true, uppdragMedKrav: true, manadshyra: 8000 });
     // Kyla 16,5 °C (5–25 %), hyra 8 000: 8 000 × 15 % × 0,5 = 600.
     expect(vy.prisforslag).toEqual({ pris: 600, manad: { min: 400, max: 2000 } });
   });
@@ -264,7 +264,7 @@ describe("betalning på (testläge)", () => {
     const svar = await (await json(bekrafta, { token, skicka: true })).json();
     const g = svar.granskaLank.split("#")[1] as string;
     vi.stubEnv("HALVHYRA_TESTBETALNING", "ja");
-    expect((await (await json(granska, { token: g })).json()).betalningPa).toBe(false);
+    expect(await (await json(granska, { token: g })).json()).toMatchObject({ betalningPa: false, uppdragMedKrav: false });
     expect((await json(granska, { token: g, handling: "pris", pris: "600" })).status).toBe(409);
     expect((await (await json(granska, { token: g, handling: "godkann" })).json()).status).toBe("skickad");
   });
@@ -282,6 +282,8 @@ describe("betalning på (testläge)", () => {
   it("ett ärende med uppdraget med krav skickas aldrig gratis, inte ens när betalning slagits av", async () => {
     const { g } = await granskasMedBetalning();
     vi.unstubAllEnvs();
+    // Betalning är av igen, men kunden har godkänt uppdraget med krav: vyn säger det så att knappen kan döljas.
+    expect(await (await json(granska, { token: g })).json()).toMatchObject({ betalningPa: false, uppdragMedKrav: true });
     const svar = await json(granska, { token: g, handling: "godkann" });
     expect(svar.status).toBe(409);
     expect((await svar.json()).meddelande).toBe(

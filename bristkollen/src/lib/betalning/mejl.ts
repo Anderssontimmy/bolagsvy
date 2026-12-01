@@ -4,7 +4,7 @@
  */
 import { brand } from "@/config/brand";
 import type { Mejltext } from "@/lib/arende/brev";
-import { ARTIKEL, HYRAN, avslut, hej } from "@/lib/arende/mejldelar";
+import { ARTIKEL, HYRAN, VIDAREBEFORDRA_INTE, avslut, hej } from "@/lib/arende/mejldelar";
 import type { Arende, Orsak } from "@/lib/arende/status";
 import { datumText, kronor, kronorSpann, tidText } from "@/lib/format";
 import { kravGranser } from "./pris";
@@ -235,6 +235,8 @@ Hyresvärd: ${a.hyresvardNamn} <${a.hyresvardEpost}>
 Period: ${datum(a.kravFran)} till ${datum(a.kravTill)}
 ${spann}
 
+${VIDAREBEFORDRA_INTE}
+
 Granska och skicka kravet här:
 ${lank}
 
@@ -250,6 +252,8 @@ export function mejlGranskareVarning(a: Agare, lank: string): Mejltext {
 
 Har hyresvärden gått med på sänkt hyra? Markera det på granskningssidan innan dess. Annars betalas ${kronor(a.pris ?? 0)} tillbaka automatiskt.
 
+${VIDAREBEFORDRA_INTE}
+
 ${lank}`,
   };
 }
@@ -260,6 +264,8 @@ export function mejlAterbetalningMisslyckades(a: Pick<Arende, "kortId" | "kundNa
     text: `En återbetalning på ${kronor(belopp)} till ${a.kundNamn} (ärende ${a.kortId}) misslyckades hos Stripe. Vi försöker igen i morgon.
 
 Händer det igen: kontrollera betalningen i Stripe.
+
+${VIDAREBEFORDRA_INTE}
 
 ${lank}`,
   };

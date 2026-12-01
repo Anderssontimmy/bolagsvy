@@ -14,6 +14,7 @@ import { kundMejl, mejlGranskare, mejlSvar } from "./kundmejl";
 import type { Meddelande } from "./lagring";
 import { nastaSteg, type Arende, type Atgard, type Handelse } from "./status";
 import { betalaToken, granskaToken, idagSverige, sha256, sidaToken, type AktivaTjanster } from "./tjanst";
+import { arUppdragMedKrav } from "./validering";
 
 export const svarAdress = (t: AktivaTjanster, a: Arende) => `arende-${a.kortId}@${t.svarDoman}`;
 export const sidaLank = (t: AktivaTjanster, a: Arende, bas: string) => `${bas}/arende#${sidaToken(a.kortId, t.lankHemlighet)}`;
@@ -147,9 +148,9 @@ async function skickaTillHyresvard(t: AktivaTjanster, a: Arende, atgard: Atgard)
 }
 
 /**
- * Ägaren får ärendet med foton och en länk till granskningssidan. Betalning av: svar på mejlet går till kunden.
- * Betalning på: ingen svarsadress, så att ett svar eller en vidarebefordran aldrig når kunden med länken i
- * (länken ger full tillgång till ärendet, inklusive pris och betalningar).
+ * Ägaren får ärendet med foton och en länk till granskningssidan. Gratisärenden utan betalning: svar på mejlet går
+ * till kunden. Betalning på, eller ett ärende med uppdraget med krav: ingen svarsadress, så att ett svar aldrig
+ * når kunden med länken i (länken ger full tillgång till ärendet, inklusive pris och betalningar).
  */
 async function mejlaGranskaren(t: AktivaTjanster, a: Arende, bas: string) {
   if (!t.granskareEpost || !t.epost) return; // testläge: länken visas på skärmen i stället
@@ -159,7 +160,7 @@ async function mejlaGranskaren(t: AktivaTjanster, a: Arende, bas: string) {
   await t.epost.skicka({
     fran: t.fran,
     till: [t.granskareEpost],
-    ...(t.betalning ? {} : { svarTill: [a.kundEpost] }),
+    ...(t.betalning || arUppdragMedKrav(a.uppdragVersion) ? {} : { svarTill: [a.kundEpost] }),
     amne: mejl.amne,
     text: mejl.text,
     bilagor,
