@@ -1,11 +1,14 @@
 /**
- * Ägarens granskningssida (bara när GRANSKARE_EPOST är satt): se ärendet och skicka det till hyresvärden,
- * eller avvisa det med en förklaring till kunden. Länken i mejlet gör ingenting själv – bara knapptrycket.
+ * Ägarens granskningssida. Betalning av: skicka till hyresvärden eller avvisa (som före 2026-11-30).
+ * Betalning på: sätt pris och skicka betalningslänk, skicka kravet, markera utfallet och betala tillbaka allt.
+ * Länken i mejlet gör ingenting själv – bara knapptrycken.
  */
 import { avstangd, basAdress, fel, forManga, ipFran, lasJson, olasligt } from "@/lib/arende/http";
-import { hantera } from "@/lib/arende/motor";
+import { betalaLank, hantera } from "@/lib/arende/motor";
+import type { Handelse } from "@/lib/arende/status";
 import { hamtaTjanster, idagSverige, lasGranskaToken, type AktivaTjanster } from "@/lib/arende/tjanst";
-import { valideraAvvisning } from "@/lib/arende/validering";
+import { UPPDRAG_MED_KRAV_VERSION, valideraAvvisning, valideraBelopp } from "@/lib/arende/validering";
+import { PRIS_MAX, PRIS_MIN, kravGranser, prisforslag } from "@/lib/betalning/pris";
 import { skapaBegransare } from "@/lib/vantelista/begransning";
 
 const tillat = skapaBegransare({ max: 30, fonsterMs: 10 * 60 * 1000 });
@@ -22,28 +25,66 @@ export async function POST(request: Request) {
 
   const handling = body.handling ?? "visa";
   const bas = basAdress(t, request);
-  try {
-    if (handling === "godkann") {
-      const efter = await hantera(t, a, { typ: "godkand", nu: new Date().toISOString(), idag: idagSverige() }, bas);
-      if (!efter) return fel("Ärendet är redan hanterat.", 409);
-    } else if (handling === "avvisa") {
-      const v = valideraAvvisning(body.orsak);
+  const idag = idagSverige();
+  let h: Handelse | null = null;
+
+  if (handling === "godkann") {
+    // Ärenden där kunden godkände uppdraget med krav (betalning) prissätts. Äldre ärenden (gratisuppdraget)
+    // skickas gratis som tidigare – kunden har inte gått med på att betala.
+    if (t.betalning && a.uppdragVersion === UPPDRAG_MED_KRAV_VERSION) {
+      return fel("Sätt ett pris och skicka betalningslänken i stället.", 409);
+    }
+    h = { typ: "godkand", nu: new Date().toISOString(), idag };
+  } else if (handling === "avvisa") {
+    const v = valideraAvvisning(body.orsak);
+    if (!v.ok) return fel(v.fel, 400);
+    h = { typ: "avvisad", orsak: v.text };
+  } else if (handling === "pris") {
+    if (!t.betalning) return fel("Betalning är inte påslagen.", 409);
+    if (a.uppdragVersion !== UPPDRAG_MED_KRAV_VERSION) {
+      return fel("Kunden skickade in ärendet innan betalning fanns. Skicka det gratis i stället.", 409);
+    }
+    const v = valideraBelopp(body.pris, PRIS_MIN, PRIS_MAX, "Priset");
+    if (!v.ok) return fel(v.fel, 400);
+    h = { typ: "prisSatt", pris: v.belopp, idag };
+  } else if (handling === "krav") {
+    const g = kravGranser(a);
+    if (g.max < g.min) return fel("Perioden är för kort för ett krav. Markera utfallet i stället.", 409);
+    const v = valideraBelopp(body.belopp, g.min, g.max, "Beloppet");
+    if (!v.ok) return fel(v.fel, 400);
+    h = { typ: "kravGodkant", belopp: v.belopp, idag };
+  } else if (handling === "utfall") {
+    if (body.utfall === "nej") {
+      h = { typ: "utfallMarkerat", ja: false, belopp: null, idag };
+    } else if (body.utfall === "ja") {
+      const v = valideraBelopp(body.belopp, 1, 1_000_000, "Beloppet");
       if (!v.ok) return fel(v.fel, 400);
-      if (!(await hantera(t, a, { typ: "avvisad", orsak: v.text }, bas))) return fel("Ärendet är redan hanterat.", 409);
-    } else if (handling !== "visa") {
+      h = { typ: "utfallMarkerat", ja: true, belopp: v.belopp, idag };
+    } else {
       return olasligt();
     }
-  } catch (e) {
-    console.error(`Granskningen misslyckades (ärende ${a.id}):`, e instanceof Error ? e.message : "okänt fel");
-    return fel("Det gick inte att skicka just nu. Försök igen om en stund.", 502);
+  } else if (handling === "allt_tillbaka") {
+    h = { typ: "allaPengarTillbaka" };
+  } else if (handling !== "visa") {
+    return olasligt();
   }
-  return Response.json(await vy(t, kortId));
+
+  if (h) {
+    try {
+      if (!(await hantera(t, a, h, bas))) return fel("Ärendet är redan hanterat.", 409);
+    } catch (e) {
+      console.error(`Granskningen misslyckades (ärende ${a.id}):`, e instanceof Error ? e.message : "okänt fel");
+      return fel("Det gick inte att skicka just nu. Försök igen om en stund.", 502);
+    }
+  }
+  return Response.json(await vy(t, kortId, bas));
 }
 
-async function vy(t: AktivaTjanster, kortId: string) {
+async function vy(t: AktivaTjanster, kortId: string, bas: string) {
   const a = await t.lagring.hamtaViaKortId(kortId);
   if (!a) throw new Error("Ärendet försvann");
   const foton = (await t.lagring.bilagor(a.id)).filter((b) => b.kalla === "kund");
+  const betalningar = await t.lagring.betalningar(a.id);
   return {
     status: a.status,
     kundNamn: a.kundNamn,
@@ -60,6 +101,28 @@ async function vy(t: AktivaTjanster, kortId: string) {
     amne: a.amne,
     brevtext: a.brevtext,
     foton: await Promise.all(foton.map(async (b) => ({ id: b.id, filnamn: b.filnamn, lank: await t.filer.lank(b.sokvag) }))),
+    // Prissätts bara om betalning är på OCH kunden godkände uppdraget med krav.
+    betalningPa: t.betalning !== null && a.uppdragVersion === UPPDRAG_MED_KRAV_VERSION,
+    manadshyra: a.manadshyra,
+    prisforslag: prisforslag(a),
+    pris: a.pris,
+    betalaSenast: a.betalaSenast,
+    betald: a.betald,
+    atgardad: a.atgardad,
+    kravStatus: a.kravStatus,
+    kravFran: a.kravFran,
+    kravTill: a.kravTill,
+    kravSpannFinns: a.kravMin !== null && a.kravMax !== null,
+    kravGranser: a.kravStatus ? kravGranser(a) : null,
+    kravBelopp: a.kravBelopp,
+    kravSkickad: a.kravSkickad,
+    garantiSlut: a.garantiSlut,
+    utfall: a.utfall,
+    utfallBelopp: a.utfallBelopp,
+    utfallDatum: a.utfallDatum,
+    betalningar: betalningar.map(({ id, typ, belopp, orsak, status, skapad }) => ({ id, typ, belopp, orsak, status, skapad })),
+    // I testläge visas betalningslänken här, eftersom inget mejl skickas till kunden.
+    ...(t.lage === "test" && a.status === "vantar_betalning" ? { betalaLank: betalaLank(t, a, bas) } : {}),
     testlage: t.lage === "test",
   };
 }

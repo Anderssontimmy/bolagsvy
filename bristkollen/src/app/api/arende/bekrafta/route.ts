@@ -42,7 +42,8 @@ export async function POST(request: Request) {
   if (a.status !== "vantar_bekraftelse") return Response.json({ redanSkickad: true, skickad: a.skickad, sidaLank: lank });
   if (utgangen) return fel("Länken har gått ut. Fyll i formuläret igen så får du en ny länk.", 410);
   try {
-    const granskning = Boolean(t.granskareEpost);
+    // Med betalning granskar ägaren alltid: det är där priset sätts.
+    const granskning = Boolean(t.granskareEpost) || t.betalning !== null;
     const efter = await hantera(t, a, { typ: "bekraftad", nu: new Date().toISOString(), idag: idagSverige(), granskning }, bas);
     const granskas = efter?.status === "vantar_granskning";
     return Response.json({

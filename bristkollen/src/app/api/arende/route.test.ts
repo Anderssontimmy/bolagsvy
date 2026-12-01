@@ -29,8 +29,8 @@ function skapaMed(data: unknown, foton: Blob[] = []) {
   foton.forEach((f, i) => form.append("foto", f, `foto-${i + 1}.jpg`));
   return skapa(new Request("http://localhost:3000/api/arende", { method: "POST", headers: { "x-forwarded-for": nastaIp() }, body: form }));
 }
-async function nyttArende(foton: Blob[] = []) {
-  const svar = await skapaMed({ ...ANMALAN, uppdrag: true, beskrivningKund: ANMALAN.beskrivning }, foton);
+async function nyttArende(foton: Blob[] = [], extra: Record<string, unknown> = {}) {
+  const svar = await skapaMed({ ...ANMALAN, uppdrag: true, beskrivningKund: ANMALAN.beskrivning, ...extra }, foton);
   expect(svar.status).toBe(200);
   const { testlank } = (await svar.json()) as { testlank: string };
   expect(testlank).toMatch(/^http:\/\/localhost:3000\/anmal\/bekrafta#/);
@@ -215,5 +215,60 @@ describe("granskning av ägaren (testläge)", () => {
     const svar = await (await json(bekrafta, { token, skicka: true })).json();
     expect((await json(granska, { token: svar.sidaLank.split("#")[1] })).status).toBe(404);
     expect((await json(sida, { token: svar.granskaLank.split("#")[1] })).status).toBe(404);
+  });
+});
+
+describe("betalning på (testläge)", () => {
+  async function granskasMedBetalning() {
+    vi.stubEnv("HALVHYRA_TESTBETALNING", "ja");
+    // Med betalning på måste formuläret ha visat uppdraget med krav, annars svarar servern 409.
+    const token = await nyttArende([], { uppdragVersion: UPPDRAG_MED_KRAV_VERSION });
+    const svar = await (await json(bekrafta, { token, skicka: true })).json();
+    expect(svar.granskas).toBe(true);
+    return { g: svar.granskaLank.split("#")[1] as string, sid: svar.sidaLank.split("#")[1] as string };
+  }
+
+  it("granskas alltid när betalning är på, även utan GRANSKARE_EPOST", async () => {
+    const { g } = await granskasMedBetalning();
+    const vy = await (await json(granska, { token: g })).json();
+    expect(vy).toMatchObject({ status: "vantar_granskning", betalningPa: true, manadshyra: 8000 });
+    // Kyla 16,5 °C (5–25 %), hyra 8 000: 8 000 × 15 % × 0,5 = 600.
+    expect(vy.prisforslag).toEqual({ pris: 600, manad: { min: 400, max: 2000 } });
+  });
+  it("Skicka till hyresvärden går inte när betalning är på", async () => {
+    const { g } = await granskasMedBetalning();
+    expect((await json(granska, { token: g, handling: "godkann" })).status).toBe(409);
+  });
+  it("ett ärende från före betalningen (gratisuppdraget) skickas gratis och kan inte prissättas", async () => {
+    // Skapat utan betalning, granskas sedan när betalning har slagits på.
+    vi.stubEnv("GRANSKARE_EPOST", "agare@exempel.se");
+    const token = await nyttArende();
+    const svar = await (await json(bekrafta, { token, skicka: true })).json();
+    const g = svar.granskaLank.split("#")[1] as string;
+    vi.stubEnv("HALVHYRA_TESTBETALNING", "ja");
+    expect((await (await json(granska, { token: g })).json()).betalningPa).toBe(false);
+    expect((await json(granska, { token: g, handling: "pris", pris: "600" })).status).toBe(409);
+    expect((await (await json(granska, { token: g, handling: "godkann" })).json()).status).toBe("skickad");
+  });
+  it("priset måste ligga mellan 195 och 5 000 kr", async () => {
+    const { g } = await granskasMedBetalning();
+    expect((await json(granska, { token: g, handling: "pris", pris: "194" })).status).toBe(400);
+    expect((await json(granska, { token: g, handling: "pris", pris: "5001" })).status).toBe(400);
+  });
+  it("med ett pris väntar ärendet på betalning, och länken visas i testläge", async () => {
+    const { g, sid } = await granskasMedBetalning();
+    const vy = await (await json(granska, { token: g, handling: "pris", pris: "600" })).json();
+    expect(vy).toMatchObject({ status: "vantar_betalning", pris: 600, betald: null });
+    expect(vy.betalaLank).toMatch(/^http:\/\/localhost:3000\/betala#[a-z0-9]{10}\./);
+    expect((await json(granska, { token: g, handling: "pris", pris: "700" })).status).toBe(409);
+    const kund = await (await json(sida, { token: sid })).json();
+    expect(kund).toMatchObject({ status: "vantar_betalning", pris: 600, betald: false });
+    expect(kund.betalaLank).toBe(vy.betalaLank);
+  });
+  it("krav, utfall och återbetalning kräver ett betalt ärende", async () => {
+    const { g } = await granskasMedBetalning();
+    expect((await json(granska, { token: g, handling: "utfall", utfall: "nej" })).status).toBe(409);
+    expect((await json(granska, { token: g, handling: "allt_tillbaka" })).status).toBe(409);
+    expect((await json(granska, { token: g, handling: "utfall", utfall: "kanske" })).status).toBe(400);
   });
 });
