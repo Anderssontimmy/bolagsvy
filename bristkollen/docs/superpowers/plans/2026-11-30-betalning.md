@@ -6164,7 +6164,7 @@ Expected: "Deployed halvhyra" med `halvhyra.se`, `www.halvhyra.se` och `schedule
 - `POST https://halvhyra.se/api/stripe` svarar 404 (betalning av).
 - `GET https://halvhyra.se/api/cron/dagligen` utan nyckel svarar 401.
 - Plausible: kontrollera att `NEXT_PUBLIC_PLAUSIBLE_DOMAIN` inte är satt i bygget (2026-12-01 fanns den bara i `.env.example`). Slås statistiken på senare måste sidorna `/betala`, `/arende` och `/granska` undantas, eftersom koden i adressen (efter #) annars kan skickas med.
-- Slå aldrig av betalningen (ta bort en Stripe-hemlighet eller säljaruppgift) medan det finns betalda ärenden med öppna återbetalningar: då svarar webhooken 404 och nattjobbet hoppar över nya försök. Kontrollera först i databasen att inga rader i `halvhyra_betalning` har status `vantar` eller `misslyckad`.
+- Slå aldrig av betalningen (ta bort en Stripe-hemlighet eller säljaruppgift) medan det finns betalda ärenden med öppna återbetalningar: då svarar webhooken 404 och nattjobbet hoppar över nya försök. Kontrollera först i databasen att inga rader i `halvhyra_betalning` har status `vantar` eller `misslyckad`, och i Stripe att inga återbetalningar fortfarande står som "pending" (till exempel Klarna) – deras senare felbesked skulle annars gå förlorade.
 
 - [ ] **Step 5: Uppdatera minnet**
 
