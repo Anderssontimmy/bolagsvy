@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Kalkylator } from "@/components/Kalkylator";
-import { utskickLage } from "@/lib/arende/tjanst";
+import { betalningPa, utskickLage } from "@/lib/arende/tjanst";
 import { SaFunkarDet } from "@/components/SaFunkarDet";
 import { TempSkala } from "@/components/TempSkala";
 import { VanligaFragor } from "@/components/VanligaFragor";
@@ -44,7 +44,7 @@ export default function Startsida() {
           {aktiv ? "Du berättar om bristen – vi sköter kontakten med hyresvärden." : "Tre steg. Det första är det viktigaste."}
         </p>
         <div className="mt-10">
-          <SaFunkarDet viSkoter={aktiv} />
+          <SaFunkarDet viSkoter={aktiv} medKrav={aktiv && betalningPa()} />
         </div>
         <div className="mt-12 flex justify-center">
           <a href="#kalkylator" className={knappPrimar}>

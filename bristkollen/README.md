@@ -103,6 +103,19 @@ Statistikhändelser: `kalkylator_start` (första ändringen i kalkylatorn), `kal
 egenskaperna `brist` och `utfall`) och `vantelista_anmalan` (lyckad anmälan, med `brist` om den är vald) och `anmalan_skickad` (en anmälan har skickats till hyresvärden). För att se
 egenskaperna i Plausible: lägg till dem under *Site settings → Custom properties*.
 
+### Betalning med garanti
+
+Betalning är på när `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `SALJARE_NAMN`, `SALJARE_ADRESS` och
+`GRANSKARE_EPOST` är satta (skarpt läge). Annars är tjänsten gratis som tidigare. Spec:
+`docs/superpowers/specs/2026-11-30-betalning-design.md`.
+
+- Ägaren sätter priset på /granska och kunden betalar på /betala via Stripe Checkout.
+- Stripes webhook: `https://halvhyra.se/api/stripe`, händelserna `checkout.session.completed`,
+  `checkout.session.async_payment_succeeded`, `refund.failed` och `refund.updated`, API-version `2026-05-27.dahlia`.
+- Nattjobbet sköter betalningstid, krav, garanti och nya försök med misslyckade återbetalningar.
+- Testläge: `HALVHYRA_TESTBETALNING=ja` ger låtsas-Stripe och knappen "Simulera betalning".
+- Databasen: kör `supabase/2026-11-30-betalning.sql` innan koden driftsätts.
+
 ## Supabase
 
 1. Skapa ett projekt i en EU-region (till exempel Stockholm, `eu-north-1`).

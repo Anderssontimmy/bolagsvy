@@ -39,9 +39,19 @@ const STEG_TJANST: typeof STEG_SJALV = [
   },
 ];
 
-/** viSkoter: tjänsten är påslagen och vi sköter anmälan åt kunden. Annars visas stegen för att göra det själv. */
-export function SaFunkarDet({ viSkoter = false }: { viSkoter?: boolean }) {
-  const steg = viSkoter ? STEG_TJANST : STEG_SJALV;
+/** Tredje steget när betalning är på: vi skickar också kravet. */
+const STEG_KRAV = {
+  rubrik: "Vi kräver nedsättning åt dig",
+  text: "När bristen är åtgärdad skickar vi ett krav på sänkt hyra i ditt namn. Går hyresvärden inte med på det får du tillbaka pengarna.",
+  bild: stegKrav,
+};
+
+/**
+ * viSkoter: tjänsten är påslagen och vi sköter anmälan åt kunden. Annars visas stegen för att göra det själv.
+ * medKrav: betalning är på – tredje steget handlar om kravet.
+ */
+export function SaFunkarDet({ viSkoter = false, medKrav = false }: { viSkoter?: boolean; medKrav?: boolean }) {
+  const steg = viSkoter ? (medKrav ? [STEG_TJANST[0], STEG_TJANST[1], STEG_KRAV] : STEG_TJANST) : STEG_SJALV;
   return (
     <ol className="grid gap-8 sm:grid-cols-3 sm:gap-6">
       {steg.map((s, i) => (

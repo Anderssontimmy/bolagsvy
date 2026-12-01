@@ -70,6 +70,16 @@ const fragor: { fraga: string; svar: ReactNode }[] = [
     ),
   },
   {
+    fraga: "Vad kostar det?",
+    svar: (
+      <p>
+        Kalkylatorn och artiklarna är gratis, och det kostar inget att skicka in ett ärende. Om vi tar betalt för att sköta
+        ärendet ser du priset innan något skickas till hyresvärden. Säger hyresvärden nej, eller går hyresvärden inte med på
+        sänkt hyra inom 60 dagar efter vårt krav, får du tillbaka pengarna.
+      </p>
+    ),
+  },
+  {
     fraga: "Är det här juridisk rådgivning? Driver ni mitt ärende?",
     svar: (
       <p>

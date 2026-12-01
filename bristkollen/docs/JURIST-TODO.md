@@ -148,3 +148,25 @@ Filer: `src/lib/anmalan/brev.ts` (texterna), `src/components/AnmalanFormular.tsx
    bevis i en tvist?
 5. Fas 4: räcker ett aktivt val för att visa "grannar på din adress har anmält samma brist", om vi bara visar antal och
    bara när minst 3 har anmält?
+
+## 8. Betalning med garanti (byggd 2026-11-30, inte påslagen)
+
+Spec: `docs/superpowers/specs/2026-11-30-betalning-design.md`. Betalningen slås på först när punkterna nedan är klara.
+
+- [ ] **Krav i kundens namn:** kräver det tillstånd för inkassoverksamhet att vi skickar ett krav på hyresnedsättning i
+      kundens namn (ett krav per ärende, ingen förhandling, ingen indrivning)? Mall: `skapaKrav` i `src/lib/arende/brev.ts`.
+- [ ] **Kravbrevet:** är texten korrekt? Enda lagrummet är 12 kap. 11 § jordabalken. Svar begärs inom 14 dagar.
+- [ ] **Uppdraget med krav** (`UPPDRAG_MED_KRAV_TEXT` i `src/lib/arende/validering.ts`).
+- [ ] **Ångerrätt:** kunden kryssar i "Skicka anmälan direkt. Jag vet att jag kan ångra köpet inom 14 dagar och då får
+      tillbaka hela beloppet." Räcker det, och stämmer villkorstexten "Pris, garanti och ångerrätt"?
+- [ ] **Garantin:** formuleringarna på /betala, i mejlen (`src/lib/betalning/mejl.ts`) och i villkoren. Lovar vi något
+      utfall någonstans?
+- [ ] **Säljaruppgifter:** måste enskild firmas organisationsnummer (ägarens personnummer) visas? Ägaren vill inte visa
+      det. Räcker namn och ort som adress?
+- [ ] **Stripe i integritetspolicyn:** är Stripe biträde eller självständigt personuppgiftsansvarig?
+- [ ] **Sparande i 7 år** av betalningsuppgifter även när ärendet raderas.
+- [ ] **Nej-beskedet** hänvisar till hyresnämnden som nästa steg utan att beskriva vad nämnden kan göra. Räcker det?
+- [ ] **Kravbrevets sidfot** säger "Anmälan skickas via Halvhyra.se …" även i kravet (samma sidfot som anmälan). Ska
+      den formuleras om för kravet?
+- [ ] **Bristen finns kvar:** kravet gäller till dagen kravet togs fram, men skickas när ägaren har granskat (kan vara
+      senare). Brevet förbehåller inte rätten till nedsättning för tiden efter det. Behövs ett sådant förbehåll?
