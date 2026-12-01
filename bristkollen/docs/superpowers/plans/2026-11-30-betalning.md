@@ -4113,6 +4113,7 @@ import { POST as granska } from "@/app/api/arende/granska/route";
 import { POST as skapa } from "@/app/api/arende/route";
 import { POST as sida } from "@/app/api/arende/sida/route";
 import { ANMALAN } from "@/lib/arende/testdata";
+import { UPPDRAG_MED_KRAV_VERSION } from "@/lib/arende/validering";
 import { POST as betala } from "./route";
 import { POST as simulera } from "./simulera/route";
 
@@ -4124,7 +4125,10 @@ const json = (handler: (r: Request) => Promise<Response>, body: unknown) =>
 async function vantarBetalning() {
   vi.stubEnv("HALVHYRA_TESTBETALNING", "ja");
   const form = new FormData();
-  form.set("data", JSON.stringify({ ...ANMALAN, brist: "buller", temperatur: null, manadshyra: 9000, uppdrag: true }));
+  form.set(
+    "data",
+    JSON.stringify({ ...ANMALAN, brist: "buller", temperatur: null, manadshyra: 9000, uppdrag: true, uppdragVersion: UPPDRAG_MED_KRAV_VERSION }),
+  );
   const skapad = await (await skapa(new Request("http://localhost:3000/api/arende", { method: "POST", headers: { "x-forwarded-for": nastaIp() }, body: form }))).json();
   const token = (skapad.testlank as string).split("#")[1];
   const svar = await (await json(bekrafta, { token, skicka: true })).json();
