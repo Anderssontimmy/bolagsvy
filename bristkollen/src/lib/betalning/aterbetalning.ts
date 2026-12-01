@@ -100,14 +100,19 @@ export async function skickaAterbetalning(
         forsok: kontrolleraForst ? rad.uppdaterad : undefined,
       }));
   } catch (e) {
-    console.error(`Återbetalning misslyckades (ärende ${a.id}):`, e instanceof Error ? e.message : "okänt fel");
+    const meddelande = e instanceof Error ? e.message : "okänt fel";
+    console.error(`Återbetalning misslyckades (ärende ${a.id}):`, meddelande);
+    // Stripe avvisar den för gott (till exempel redan återbetald): då stoppas raden, så att nattjobbet inte försöker
+    // varje natt och ägaren inte mejlas varje gång.
+    const slutgiltigt = meddelande.includes("(charge_already_refunded)") || meddelande.includes("(amount_too_large)");
+    const status = slutgiltigt ? "stoppad" : "misslyckad";
     const uppdaterad = new Date().toISOString();
-    await t.lagring.uppdateraBetalning(rad.id, { status: "misslyckad", uppdaterad });
+    await t.lagring.uppdateraBetalning(rad.id, { status, uppdaterad });
     if (t.granskareEpost) {
       const lank = `${bas}/granska#${granskaToken(a.kortId, t.lankHemlighet)}`;
-      await mejla(t, t.granskareEpost, mejlAterbetalningMisslyckades(a, rad.belopp, lank), `aterbetalning-fel-${rad.id}-${uppdaterad.slice(0, 10)}`);
+      await mejla(t, t.granskareEpost, mejlAterbetalningMisslyckades(a, rad.belopp, lank, slutgiltigt), `aterbetalning-fel-${rad.id}-${uppdaterad.slice(0, 10)}`);
     }
-    return { ...rad, status: "misslyckad", uppdaterad };
+    return { ...rad, status, uppdaterad };
   }
   const uppdaterad = new Date().toISOString();
   await t.lagring.uppdateraBetalning(rad.id, { status: "klar", stripeId: svar.id, uppdaterad });

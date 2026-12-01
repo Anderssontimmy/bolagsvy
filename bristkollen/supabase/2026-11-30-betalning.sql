@@ -50,10 +50,13 @@ create table if not exists public.halvhyra_betalning (
   orsak text check (orsak in ('nej', 'utgatt', 'mellanskillnad', 'manuell', 'dubbel')),
   stripe_id text unique,
   stripe_betalning text,
-  status text not null check (status in ('klar', 'vantar', 'misslyckad')),
+  status text not null check (status in ('klar', 'vantar', 'misslyckad', 'stoppad')),
   skapad timestamptz not null default now(),
   uppdaterad timestamptz not null default now()
 );
+-- "stoppad": Stripe avvisar återbetalningen för gott. Tabellen kan redan finnas med den gamla kontrollen.
+alter table public.halvhyra_betalning drop constraint if exists halvhyra_betalning_status_check;
+alter table public.halvhyra_betalning add constraint halvhyra_betalning_status_check check (status in ('klar', 'vantar', 'misslyckad', 'stoppad'));
 -- En återbetalning utan orsak skulle slippa förbi det unika indexet nedan (null räknas som olika).
 alter table public.halvhyra_betalning drop constraint if exists halvhyra_betalning_aterbetalning_orsak;
 alter table public.halvhyra_betalning add constraint halvhyra_betalning_aterbetalning_orsak check (typ <> 'aterbetalning' or orsak is not null);

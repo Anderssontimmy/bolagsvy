@@ -52,7 +52,7 @@ export type Betalningsrad = {
   stripeId: string | null;
   /** Stripes payment intent – behövs för att återbetala. */
   stripeBetalning: string | null;
-  status: "klar" | "vantar" | "misslyckad";
+  status: "klar" | "vantar" | "misslyckad" | "stoppad";
   skapad: string;
   uppdaterad: string;
 };

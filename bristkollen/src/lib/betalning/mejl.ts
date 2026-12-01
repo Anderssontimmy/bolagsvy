@@ -258,10 +258,19 @@ ${lank}`,
   };
 }
 
-export function mejlAterbetalningMisslyckades(a: Pick<Arende, "kortId" | "kundNamn">, belopp: number, lank: string): Mejltext {
+/** slutgiltigt: Stripe avvisar återbetalningen för gott, så nattjobbet försöker inte igen. */
+export function mejlAterbetalningMisslyckades(
+  a: Pick<Arende, "kortId" | "kundNamn">,
+  belopp: number,
+  lank: string,
+  slutgiltigt?: boolean,
+): Mejltext {
+  const fortsattning = slutgiltigt
+    ? "Stripe avvisar återbetalningen för gott – kontrollera i Stripe. Vi försöker inte igen."
+    : "Vi försöker igen i morgon.";
   return {
     amne: `Återbetalning misslyckades: ärende ${a.kortId}`,
-    text: `En återbetalning på ${kronor(belopp)} till ${a.kundNamn} (ärende ${a.kortId}) misslyckades hos Stripe. Vi försöker igen i morgon.
+    text: `En återbetalning på ${kronor(belopp)} till ${a.kundNamn} (ärende ${a.kortId}) misslyckades hos Stripe. ${fortsattning}
 
 Händer det igen: kontrollera betalningen i Stripe.
 

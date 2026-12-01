@@ -69,6 +69,33 @@ describe("aterbetala", () => {
     expect(skickat.map((m) => m.till[0])).toEqual(["agare@exempel.se"]);
     expect(skickat[0].text).toContain(`${BAS}/granska#`);
   });
+  it.each(["charge_already_refunded", "amount_too_large"])(
+    "Stripe avvisar för gott (%s): raden blir stoppad, ägaren mejlas en gång och nattjobbet tar inte med raden",
+    async (kod) => {
+      const stripe: StripeKlient = {
+        async skapaSession() {
+          throw new Error("oväntat");
+        },
+        async hittaAterbetalning() {
+          return null;
+        },
+        async aterbetala() {
+          throw new Error(`Stripe svarade 400 (${kod})`);
+        },
+      };
+      const { t, skickat } = await med([rad({})]);
+      const tt = { ...t, betalning: { ...testBetalning(), stripe } };
+      const r = await aterbetala(tt, a, { orsak: "nej", belopp: "resten" }, BAS);
+      expect(r?.status).toBe("stoppad");
+      expect((await t.lagring.betalningar(a.id)).find((b) => b.id === r!.id)?.status).toBe("stoppad");
+      expect(await t.lagring.misslyckadeAterbetalningar()).toEqual([]);
+      expect(await t.lagring.misslyckadeAterbetalningar("2999-01-01T00:00:00.000Z")).toEqual([]);
+      expect(skickat).toHaveLength(1);
+      expect(skickat[0].till).toEqual(["agare@exempel.se"]);
+      expect(skickat[0].text).toContain("Vi försöker inte igen");
+      expect(skickat[0].text).not.toContain("Vi försöker igen i morgon");
+    },
+  );
   it("ett nytt försök använder radens nyckel och en ny försöksnyckel", async () => {
     const { t, logg } = await med([rad({}), rad({ id: "r9", typ: "aterbetalning", belopp: 900, orsak: "nej", stripeId: null, status: "misslyckad" })]);
     const [misslyckad] = await t.lagring.misslyckadeAterbetalningar();
