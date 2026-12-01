@@ -3765,6 +3765,17 @@ describe("betalning på (testläge)", () => {
     const { g } = await granskasMedBetalning();
     expect((await json(granska, { token: g, handling: "godkann" })).status).toBe(409);
   });
+  it("ett ärende från före betalningen (gratisuppdraget) skickas gratis och kan inte prissättas", async () => {
+    // Skapat utan betalning, granskas sedan när betalning har slagits på.
+    vi.stubEnv("GRANSKARE_EPOST", "agare@exempel.se");
+    const token = await nyttArende();
+    const svar = await (await json(bekrafta, { token, skicka: true })).json();
+    const g = svar.granskaLank.split("#")[1] as string;
+    vi.stubEnv("HALVHYRA_TESTBETALNING", "ja");
+    expect((await (await json(granska, { token: g })).json()).betalningPa).toBe(false);
+    expect((await json(granska, { token: g, handling: "pris", pris: "600" })).status).toBe(409);
+    expect((await (await json(granska, { token: g, handling: "godkann" })).json()).status).toBe("skickad");
+  });
   it("priset måste ligga mellan 195 och 5 000 kr", async () => {
     const { g } = await granskasMedBetalning();
     expect((await json(granska, { token: g, handling: "pris", pris: "194" })).status).toBe(400);
@@ -3825,7 +3836,7 @@ import { avstangd, basAdress, fel, forManga, ipFran, lasJson, olasligt } from "@
 import { betalaLank, hantera } from "@/lib/arende/motor";
 import type { Handelse } from "@/lib/arende/status";
 import { hamtaTjanster, idagSverige, lasGranskaToken, type AktivaTjanster } from "@/lib/arende/tjanst";
-import { valideraAvvisning, valideraBelopp } from "@/lib/arende/validering";
+import { UPPDRAG_MED_KRAV_VERSION, valideraAvvisning, valideraBelopp } from "@/lib/arende/validering";
 import { PRIS_MAX, PRIS_MIN, kravGranser, prisforslag } from "@/lib/betalning/pris";
 import { skapaBegransare } from "@/lib/vantelista/begransning";
 
@@ -3847,7 +3858,11 @@ export async function POST(request: Request) {
   let h: Handelse | null = null;
 
   if (handling === "godkann") {
-    if (t.betalning) return fel("Sätt ett pris och skicka betalningslänken i stället.", 409);
+    // Ärenden där kunden godkände uppdraget med krav (betalning) prissätts. Äldre ärenden (gratisuppdraget)
+    // skickas gratis som tidigare – kunden har inte gått med på att betala.
+    if (t.betalning && a.uppdragVersion === UPPDRAG_MED_KRAV_VERSION) {
+      return fel("Sätt ett pris och skicka betalningslänken i stället.", 409);
+    }
     h = { typ: "godkand", nu: new Date().toISOString(), idag };
   } else if (handling === "avvisa") {
     const v = valideraAvvisning(body.orsak);
@@ -3855,6 +3870,9 @@ export async function POST(request: Request) {
     h = { typ: "avvisad", orsak: v.text };
   } else if (handling === "pris") {
     if (!t.betalning) return fel("Betalning är inte påslagen.", 409);
+    if (a.uppdragVersion !== UPPDRAG_MED_KRAV_VERSION) {
+      return fel("Kunden skickade in ärendet innan betalning fanns. Skicka det gratis i stället.", 409);
+    }
     const v = valideraBelopp(body.pris, PRIS_MIN, PRIS_MAX, "Priset");
     if (!v.ok) return fel(v.fel, 400);
     h = { typ: "prisSatt", pris: v.belopp, idag };
@@ -3912,7 +3930,8 @@ async function vy(t: AktivaTjanster, kortId: string, bas: string) {
     amne: a.amne,
     brevtext: a.brevtext,
     foton: await Promise.all(foton.map(async (b) => ({ id: b.id, filnamn: b.filnamn, lank: await t.filer.lank(b.sokvag) }))),
-    betalningPa: t.betalning !== null,
+    // Prissätts bara om betalning är på OCH kunden godkände uppdraget med krav.
+    betalningPa: t.betalning !== null && a.uppdragVersion === UPPDRAG_MED_KRAV_VERSION,
     manadshyra: a.manadshyra,
     prisforslag: prisforslag(a),
     pris: a.pris,
