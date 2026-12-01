@@ -5289,6 +5289,8 @@ export function BetalaSida() {
     }
     setArbetar(true);
     setFel("");
+    // Knappen förblir låst medan webbläsaren går till Stripe, så att ett dubbelklick inte skapar två betalningar.
+    let tillStripe = false;
     try {
       if (vy?.testlage) {
         const { ok, json } = await anrop("/api/betala/simulera", { direkt: true });
@@ -5302,6 +5304,7 @@ export function BetalaSida() {
       }
       const { ok, json } = await anrop("/api/betala", { handling: "betala", direkt: true });
       if (ok && typeof json.url === "string") {
+        tillStripe = true;
         window.location.assign(json.url);
         return;
       }
@@ -5309,7 +5312,7 @@ export function BetalaSida() {
     } catch {
       setFel("Vi fick ingen kontakt med servern. Försök igen.");
     } finally {
-      setArbetar(false);
+      if (!tillStripe) setArbetar(false);
     }
   }
 
@@ -6160,6 +6163,7 @@ Expected: "Deployed halvhyra" med `halvhyra.se`, `www.halvhyra.se` och `schedule
 - `https://halvhyra.se/betala` svarar med sidan och "Länken saknar en kod" utan token.
 - `POST https://halvhyra.se/api/stripe` svarar 404 (betalning av).
 - `GET https://halvhyra.se/api/cron/dagligen` utan nyckel svarar 401.
+- Plausible: kontrollera att `NEXT_PUBLIC_PLAUSIBLE_DOMAIN` inte är satt i bygget (2026-12-01 fanns den bara i `.env.example`). Slås statistiken på senare måste sidorna `/betala`, `/arende` och `/granska` undantas, eftersom koden i adressen (efter #) annars kan skickas med.
 
 - [ ] **Step 5: Uppdatera minnet**
 
