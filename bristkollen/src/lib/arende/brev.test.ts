@@ -43,7 +43,7 @@ describe("skapaBrev", () => {
 describe("skapaBekraftelse", () => {
   it("innehåller länken, mottagaren och hela anmälan", () => {
     const brev = skapaBrev(ANMALAN);
-    const mejl = skapaBekraftelse(ANMALAN, brev, "https://exempel.se/anmal/bekrafta#abc");
+    const mejl = skapaBekraftelse(ANMALAN, brev, "https://exempel.se/anmal/bekrafta#abc", false);
     expect(mejl.amne).toBe("Bekräfta din anmälan till Exempelbostäder AB");
     expect(mejl.text).toContain("https://exempel.se/anmal/bekrafta#abc");
     expect(mejl.text).toContain("felanmalan@exempelbostader.se");
@@ -51,7 +51,7 @@ describe("skapaBekraftelse", () => {
     expect(mejl.text).toContain(brev.text);
   });
   it("säger att man granskar och skickar anmälan när betalning är av", () => {
-    const mejl = skapaBekraftelse(ANMALAN, skapaBrev(ANMALAN), "https://exempel.se/anmal/bekrafta#abc");
+    const mejl = skapaBekraftelse(ANMALAN, skapaBrev(ANMALAN), "https://exempel.se/anmal/bekrafta#abc", false);
     expect(mejl.text).toContain("Öppna länken för att granska och skicka anmälan:");
     expect(mejl.text).not.toContain("förrän du har betalat");
   });

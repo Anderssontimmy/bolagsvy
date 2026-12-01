@@ -33,9 +33,12 @@ export async function POST(request: Request) {
 
   // Samtycket som sparas ska vara texten kunden såg. Har sidan en annan version än servern (t.ex. en gammal öppen flik) får kunden ladda om.
   const uppdragVersion = t.betalning ? UPPDRAG_MED_KRAV_VERSION : UPPDRAG_VERSION;
-  const visadVersion = body.uppdragVersion;
-  if (visadVersion === undefined ? t.betalning !== null : visadVersion !== uppdragVersion) {
-    return fel("Sidan har uppdaterats. Ladda om sidan och skicka igen.", 409);
+  // En kropp som inte är ett objekt (till exempel "null") går vidare till valideraAnmalan, som svarar 400.
+  if (typeof body === "object" && body !== null && !Array.isArray(body)) {
+    const visadVersion = body.uppdragVersion;
+    if (visadVersion === undefined ? t.betalning !== null : visadVersion !== uppdragVersion) {
+      return fel("Sidan har uppdaterats. Ladda om sidan och skicka igen.", 409);
+    }
   }
 
   const resultat = valideraAnmalan(body, idagSverige());

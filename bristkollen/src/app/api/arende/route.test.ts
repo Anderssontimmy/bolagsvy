@@ -23,7 +23,7 @@ function json(handler: (r: Request) => Promise<Response>, body: unknown) {
   );
 }
 const jpeg = async () => new Blob([new Uint8Array(await sharp({ create: { width: 20, height: 20, channels: 3, background: "#999" } }).jpeg().toBuffer())], { type: "image/jpeg" });
-function skapaMed(data: Record<string, unknown>, foton: Blob[] = []) {
+function skapaMed(data: unknown, foton: Blob[] = []) {
   const form = new FormData();
   form.set("data", JSON.stringify(data));
   foton.forEach((f, i) => form.append("foto", f, `foto-${i + 1}.jpg`));
@@ -140,6 +140,14 @@ describe("månadshyra och uppdragsversion", () => {
     const svar = await skapaMed({ ...ANMALAN, manadshyra: "", uppdrag: true });
     expect(svar.status).toBe(400);
     expect((await svar.json()).fel.manadshyra).toBe("Skriv din månadshyra i kronor, till exempel 8 500.");
+  });
+
+  it("svarar 400, inte 500, när data inte är ett objekt", async () => {
+    for (const data of [null, [], "text", 42]) {
+      expect((await skapaMed(data)).status).toBe(400);
+    }
+    vi.stubEnv("HALVHYRA_TESTBETALNING", "ja");
+    expect((await skapaMed(null)).status).toBe(400);
   });
 
   it("stoppar när sidan visade ett annat uppdrag än det servern kräver", async () => {

@@ -92,7 +92,7 @@ ${sidfot(a.kundNamn)}`,
   };
 }
 
-export function skapaBekraftelse(d: AnmalanData, brev: Mejltext, lank: string, betalning = false): Mejltext {
+export function skapaBekraftelse(d: AnmalanData, brev: Mejltext, lank: string, betalning: boolean): Mejltext {
   const steg = betalning
     ? "Öppna länken för att bekräfta anmälan. Sedan går vi igenom ärendet och mejlar dig ett pris – ingenting skickas till hyresvärden förrän du har betalat:"
     : "Öppna länken för att granska och skicka anmälan:";
