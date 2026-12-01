@@ -6067,13 +6067,16 @@ test("betalning i testläge: pris, betalning, ja med lägre belopp och återbeta
   await page.goto(sidaLank);
   await expect(page.getByRole("heading", { name: "Skickad – väntar på svar" })).toBeVisible();
   await expect(page.getByText("Anmälan skickad")).toBeVisible();
-  await expect(page.getByText("Vi skickar ett krav i ditt namn när bristen är åtgärdad, eller senast 45 dagar efter anmälan.")).toBeVisible();
+  await expect(page.getByText(/Vi tar fram ett krav i ditt namn när bristen är åtgärdad, eller senast 45 dagar efter anmälan/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Kräv nedsättning för tiden hittills" })).toHaveCount(0);
 
   // Ägaren: hyresvärden har redan sagt ja till 100 kr (beskedet kan markeras när som helst efter betalningen).
   await page.goto(granskaUrl);
-  await page.getByLabel("Beviljad nedsättning (kr)").fill("100");
+  await page.getByLabel(/Beviljad nedsättning totalt/).fill("100");
   await page.getByRole("button", { name: "Hyresvärden sa ja" }).click();
+  // Bekräftelsesteget visar vad som händer med pengarna innan något sparas.
+  await expect(page.getByText(/Kunden får tillbaka 500 kr/)).toBeVisible();
+  await page.getByRole("button", { name: "Bekräfta: hyresvärden sa ja" }).click();
   await expect(page.getByText(/Besked: ja, 100 kr/)).toBeVisible();
   await expect(page.getByText(/Återbetalt 500 kr – mellanskillnad · klar/)).toBeVisible();
   bredd = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -6082,6 +6085,7 @@ test("betalning i testläge: pris, betalning, ja med lägre belopp och återbeta
   // Kunden ser beskedet.
   await page.goto(sidaLank);
   await expect(page.getByText(/Hyresvärden har gått med på att sänka hyran med 100 kr/)).toBeVisible();
+  await expect(page.getByText(/betalar vi tillbaka mellanskillnaden/)).toBeVisible();
 });
 ```
 
