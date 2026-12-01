@@ -96,3 +96,7 @@ export async function taEmotBetalning(t: AktivaTjanster, a: Arende, b: InBetalni
   await aterbetala(t, a, { orsak: "dubbel", belopp: b.belopp, betalningsId: b.betalningsId }, bas);
   return "dubbel";
 }
+
+/** Länken gäller till och med sista betalningsdag, och bara om ärendet inte redan är betalt. */
+export const kanBetala = (a: Arende, idag: string) =>
+  a.status === "vantar_betalning" && !a.betald && a.pris !== null && a.betalaSenast !== null && idag <= a.betalaSenast;
