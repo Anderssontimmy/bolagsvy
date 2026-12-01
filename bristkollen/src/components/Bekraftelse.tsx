@@ -236,7 +236,13 @@ export function Bekraftelse() {
         </p>
       )}
       <button type="button" onClick={skicka} disabled={t.skickar} className={`${knappPrimar} w-full disabled:opacity-70 sm:w-auto`}>
-        {t.skickar ? "Skickar …" : `Skicka anmälan till ${a.hyresvardNamn}`}
+        {a.betalning
+          ? t.skickar
+            ? "Bekräftar …"
+            : "Bekräfta anmälan"
+          : t.skickar
+            ? "Skickar …"
+            : `Skicka anmälan till ${a.hyresvardNamn}`}
       </button>
     </section>
   );
