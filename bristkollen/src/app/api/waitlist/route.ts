@@ -1,4 +1,5 @@
 import { brand } from "@/config/brand";
+import { ipFran } from "@/lib/arende/http";
 import { skapaBegransare } from "@/lib/vantelista/begransning";
 import { hamtaLagring } from "@/lib/vantelista/lagring";
 import { valideraVantelista } from "@/lib/vantelista/validering";
@@ -7,12 +8,7 @@ const MAX_STORLEK = 4000; // tecken
 const tillat = skapaBegransare({ max: 5, fonsterMs: 10 * 60 * 1000 });
 
 export async function POST(request: Request) {
-  const ip =
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    request.headers.get("x-real-ip") ||
-    "okand";
-
-  if (!tillat(ip)) {
+  if (!tillat(ipFran(request))) {
     return Response.json(
       { ok: false, meddelande: "Du har försökt många gånger. Vänta en stund och försök igen." },
       { status: 429 },

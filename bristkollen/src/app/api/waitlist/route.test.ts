@@ -45,4 +45,19 @@ describe("POST /api/waitlist", () => {
     for (let i = 0; i < 6; i++) statusar.push((await anrop({ epost: `x${i}@b.se`, samtycke: true }, "10.9.9.9")).status);
     expect(statusar).toEqual([200, 200, 200, 200, 200, 429]);
   });
+
+  it("räknar efter Cloudflares klientadress, så att x-forwarded-for inte kan användas för att slippa begränsningen", async () => {
+    const statusar: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      const svar = await POST(
+        new Request("http://localhost/api/waitlist", {
+          method: "POST",
+          headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.50", "x-forwarded-for": `10.8.8.${i}` },
+          body: JSON.stringify({ epost: `y${i}@b.se`, samtycke: true }),
+        }),
+      );
+      statusar.push(svar.status);
+    }
+    expect(statusar).toEqual([200, 200, 200, 200, 200, 429]);
+  });
 });
