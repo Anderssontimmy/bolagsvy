@@ -8,7 +8,7 @@ import { behandlaFoto, valideraFoton } from "@/lib/arende/foto";
 import { avstangd, basAdress, fel, forManga, ipFran, olasligt } from "@/lib/arende/http";
 import type { Arende } from "@/lib/arende/status";
 import { hamtaTjanster, idagSverige, sha256, skapaKortId, skapaToken } from "@/lib/arende/tjanst";
-import { UPPDRAG_VERSION, valideraAnmalan } from "@/lib/arende/validering";
+import { UPPDRAG_MED_KRAV_VERSION, UPPDRAG_VERSION, valideraAnmalan } from "@/lib/arende/validering";
 import { skapaBegransare } from "@/lib/vantelista/begransning";
 
 const GILTIG_MS = 24 * 60 * 60 * 1000;
@@ -74,7 +74,7 @@ export async function POST(request: Request) {
     amne: brev.amne,
     brevtext: brev.text,
     brevSha256: sha256(`${brev.amne}\n\n${brev.text}`),
-    uppdragVersion: UPPDRAG_VERSION,
+    uppdragVersion: t.betalning ? UPPDRAG_MED_KRAV_VERSION : UPPDRAG_VERSION,
     skapad: new Date(nu).toISOString(),
     skickad: null,
     skickadDatum: null,
@@ -83,7 +83,7 @@ export async function POST(request: Request) {
     ingetSvarMeddelat: false,
     kundfragor: 0,
     atgardad: null,
-    manadshyra: null,
+    manadshyra: d.manadshyra,
     avvisadOrsak: null,
     pris: null,
     prisSatt: null,

@@ -1,6 +1,6 @@
 import { brand } from "@/config/brand";
 import { arBristId, type BristId } from "@/data/procentsatser";
-import { tolkaTal } from "@/lib/format";
+import { kronor, tolkaTal } from "@/lib/format";
 import { arGiltigtDatum } from "@/lib/kalkylator";
 import { HONEYPOT_FALT } from "@/lib/vantelista/validering";
 
@@ -12,6 +12,8 @@ export type AnmalanData = {
   postnummer: string;
   ort: string;
   lagenhetsnummer: string;
+  /** Hela kronor. Används för prisförslaget och kravet. */
+  manadshyra: number;
   hyresvardNamn: string;
   hyresvardEpost: string;
   brist: BristId;
@@ -64,6 +66,11 @@ export function valideraAnmalan(body: unknown, idag: string): AnmalanValidering 
   if (!/^[1-9]\d{4}$/.test(postnummer)) fel.postnummer = "Skriv postnumret med fem siffror, till exempel 123 45.";
   const ort = text("ort", 2, 60, "Skriv orten.");
   const lagenhetsnummer = text("lagenhetsnummer", 1, 20, "Skriv lägenhetsnumret. Det står ofta i hyresavtalet.");
+  const hyraText = typeof b.manadshyra === "number" ? String(b.manadshyra) : enRad(b.manadshyra);
+  const hyra = tolkaTal(hyraText);
+  if (hyra === null || !Number.isFinite(hyra) || hyra < 500 || hyra > 100_000) {
+    fel.manadshyra = "Skriv din månadshyra i kronor, till exempel 8 500.";
+  }
 
   const hyresvardNamn = text("hyresvardNamn", 2, 100, "Skriv hyresvärdens namn, till exempel bolagets namn.");
   const hyresvardEpost = enRad(b.hyresvardEpost).toLowerCase();
@@ -112,6 +119,7 @@ export function valideraAnmalan(body: unknown, idag: string): AnmalanValidering 
       postnummer,
       ort,
       lagenhetsnummer,
+      manadshyra: Math.round(hyra as number),
       hyresvardNamn,
       hyresvardEpost,
       brist: brist as BristId,
@@ -125,6 +133,10 @@ export function valideraAnmalan(body: unknown, idag: string): AnmalanValidering 
 export const UPPDRAG_VERSION = "2026-11-27-utkast";
 export const UPPDRAG_TEXT = `Jag ger ${brand.namn} i uppdrag att anmäla bristen i mitt namn, ta emot hyresvärdens svar och hålla mig uppdaterad. ${brand.namn} kräver inga pengar och förhandlar inte åt mig.`;
 
+/** Uppdraget när betalning är på: vi skickar också ett krav på hyresnedsättning. Utkast – se docs/JURIST-TODO.md. */
+export const UPPDRAG_MED_KRAV_VERSION = "2026-11-30-utkast-krav";
+export const UPPDRAG_MED_KRAV_TEXT = `Jag ger ${brand.namn} i uppdrag att anmäla bristen i mitt namn, ta emot hyresvärdens svar, hålla mig uppdaterad och skicka ett krav på hyresnedsättning i mitt namn. ${brand.namn} förhandlar inte åt mig och företräder mig inte i hyresnämnden.`;
+
 export function valideraKundsvar(varde: unknown): { ok: true; text: string } | { ok: false; fel: string } {
   const text = typeof varde === "string" ? varde.replace(/\r\n/g, "\n").trim() : "";
   if (text.length < 2) return { ok: false, fel: "Skriv ditt svar." };
@@ -133,22 +145,30 @@ export function valideraKundsvar(varde: unknown): { ok: true; text: string } | {
 }
 
 export function valideraAtgardad(
-  body: { datum?: unknown; manadshyra?: unknown },
+  body: { datum?: unknown },
   skickadDatum: string,
   idag: string,
-): { ok: true; datum: string; manadshyra: number | null } | { ok: false; fel: string } {
+): { ok: true; datum: string } | { ok: false; fel: string } {
   const datum = typeof body.datum === "string" ? body.datum : "";
   if (!arGiltigtDatum(datum)) return { ok: false, fel: "Skriv datumet som ÅÅÅÅ-MM-DD." };
   if (datum < skickadDatum) return { ok: false, fel: "Datumet kan inte vara före dagen anmälan skickades." };
   if (datum > idag) return { ok: false, fel: "Datumet kan inte vara i framtiden." };
-  const hyraText =
-    typeof body.manadshyra === "string" ? body.manadshyra : typeof body.manadshyra === "number" ? String(body.manadshyra) : "";
-  const hyra = tolkaTal(hyraText);
-  if (hyra === null) return { ok: true, datum, manadshyra: null };
-  if (!Number.isFinite(hyra) || hyra < 500 || hyra > 100_000) {
-    return { ok: false, fel: "Skriv månadshyran i kronor, till exempel 8 500." };
+  return { ok: true, datum };
+}
+
+/** Ett belopp i hela kronor mellan min och max. Godtar "1 200" och 1200. */
+export function valideraBelopp(
+  varde: unknown,
+  min: number,
+  max: number,
+  vad: string,
+): { ok: true; belopp: number } | { ok: false; fel: string } {
+  const text = typeof varde === "number" ? String(varde) : typeof varde === "string" ? varde : "";
+  const n = tolkaTal(text);
+  if (n === null || !Number.isInteger(n) || n < min || n > max) {
+    return { ok: false, fel: `${vad} ska vara ett helt antal kronor mellan ${kronor(min)} och ${kronor(max)}.` };
   }
-  return { ok: true, datum, manadshyra: Math.round(hyra) };
+  return { ok: true, belopp: n };
 }
 
 export const FOTO_MAX_ANTAL = 5;

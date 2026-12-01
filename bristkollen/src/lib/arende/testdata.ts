@@ -16,6 +16,7 @@ export const ANMALAN: AnmalanData = {
   postnummer: "12345",
   ort: "Exempelstad",
   lagenhetsnummer: "1102",
+  manadshyra: 8000,
   hyresvardNamn: "Exempelbostäder AB",
   hyresvardEpost: "felanmalan@exempelbostader.se",
   brist: "kyla",

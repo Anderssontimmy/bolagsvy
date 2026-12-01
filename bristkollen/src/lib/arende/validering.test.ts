@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { ANMALAN } from "./testdata";
-import { UPPDRAG_TEXT, valideraAnmalan, valideraAtgardad, valideraAvvisning, valideraKundsvar } from "./validering";
+import {
+  UPPDRAG_MED_KRAV_TEXT,
+  UPPDRAG_TEXT,
+  valideraAnmalan,
+  valideraAtgardad,
+  valideraAvvisning,
+  valideraBelopp,
+  valideraKundsvar,
+} from "./validering";
 
 const IDAG = "2026-11-25";
 const indata = (andringar: Record<string, unknown> = {}) => ({ ...ANMALAN, uppdrag: true, ...andringar });
@@ -38,6 +46,7 @@ describe("valideraAnmalan", () => {
         "hyresvardEpost",
         "hyresvardNamn",
         "lagenhetsnummer",
+        "manadshyra",
         "namn",
         "ort",
         "postnummer",
@@ -84,24 +93,13 @@ describe("kundens svar", () => {
 });
 
 describe("åtgärdad", () => {
-  it("godtar datum mellan anmälan och idag, och månadshyra", () => {
-    expect(valideraAtgardad({ datum: "2026-12-10", manadshyra: "9 000" }, "2026-12-01", "2026-12-20")).toEqual({
-      ok: true,
-      datum: "2026-12-10",
-      manadshyra: 9000,
-    });
-  });
-  it("månadshyran är frivillig", () => {
-    expect(valideraAtgardad({ datum: "2026-12-10", manadshyra: "" }, "2026-12-01", "2026-12-20")).toMatchObject({
-      ok: true,
-      manadshyra: null,
-    });
+  it("godtar datum mellan anmälan och idag", () => {
+    expect(valideraAtgardad({ datum: "2026-12-10" }, "2026-12-01", "2026-12-20")).toEqual({ ok: true, datum: "2026-12-10" });
   });
   it.each([
     { skal: "före anmälan", body: { datum: "2026-11-30" } },
     { skal: "i framtiden", body: { datum: "2026-12-21" } },
     { skal: "fel format", body: { datum: "nej" } },
-    { skal: "orimlig hyra", body: { datum: "2026-12-10", manadshyra: "12" } },
   ])("stoppar datum $skal", ({ body }) => {
     expect(valideraAtgardad(body, "2026-12-01", "2026-12-20").ok).toBe(false);
   });
@@ -117,5 +115,35 @@ describe("avvisning", () => {
     expect(valideraAvvisning("Nej").ok).toBe(false);
     expect(valideraAvvisning("a".repeat(2001)).ok).toBe(false);
     expect(valideraAvvisning(null).ok).toBe(false);
+  });
+});
+
+describe("månadshyra i anmälan", () => {
+  const med = (manadshyra: unknown) => valideraAnmalan({ ...ANMALAN, manadshyra, uppdrag: true }, "2026-12-20");
+  it("godtar hela kronor med mellanslag", () => {
+    const r = med("8 500");
+    expect(r.ok && !r.spam && r.data.manadshyra).toBe(8500);
+  });
+  it.each(["", "12", "200000", "åtta tusen"])("stoppar %s", (v) => {
+    const r = med(v);
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.fel.manadshyra).toBe("Skriv din månadshyra i kronor, till exempel 8 500.");
+  });
+});
+
+it("uppdraget med krav nämner kravet och att vi inte förhandlar", () => {
+  expect(UPPDRAG_MED_KRAV_TEXT).toContain("skicka ett krav på hyresnedsättning i mitt namn");
+  expect(UPPDRAG_MED_KRAV_TEXT).toContain("förhandlar inte åt mig och företräder mig inte i hyresnämnden");
+});
+
+describe("valideraBelopp", () => {
+  it("godtar hela kronor inom gränserna", () => {
+    expect(valideraBelopp("1 200", 195, 5000, "Priset")).toEqual({ ok: true, belopp: 1200 });
+    expect(valideraBelopp(195, 195, 5000, "Priset")).toEqual({ ok: true, belopp: 195 });
+  });
+  it.each([194, 5001, "12,5", "", null, "abc"])("stoppar %s", (v) => {
+    const r = valideraBelopp(v, 195, 5000, "Priset");
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.fel).toMatch(/^Priset ska vara ett helt antal kronor mellan 195 kr och 5\s000 kr\.$/);
   });
 });

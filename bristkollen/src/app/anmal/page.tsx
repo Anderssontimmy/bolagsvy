@@ -5,7 +5,8 @@ import { AnmalanFormular } from "@/components/AnmalanFormular";
 import { InfoRuta } from "@/components/InfoRuta";
 import { SidHero } from "@/components/SidHero";
 import { Vantelista } from "@/components/Vantelista";
-import { utskickLage } from "@/lib/arende/tjanst";
+import { betalningPa, utskickLage } from "@/lib/arende/tjanst";
+import { PRIS_MIN } from "@/lib/betalning/pris";
 
 export const metadata: Metadata = {
   title: "Anmäl bristen till hyresvärden",
@@ -45,17 +46,23 @@ async function Innehall() {
     );
   }
 
+  const betalning = betalningPa();
   return (
     <div className="mx-auto max-w-2xl px-4 py-10 break-words sm:px-6 sm:py-14">
       <p className="text-lg text-dampad">
-        Berätta om bristen. Vi skickar en skriftlig anmälan till hyresvärden i ditt namn, tar emot svaret och mejlar
-        dig när något händer. Du får en kopia av allt. Hyran kan sänkas från den dag hyresvärden får anmälan.
+        {betalning
+          ? "Berätta om bristen. Vi skickar en skriftlig anmälan till hyresvärden i ditt namn, tar emot svaret, mejlar dig när något händer och skickar ett krav på hyresnedsättning när bristen är åtgärdad. Du får en kopia av allt. Hyran kan sänkas från den dag hyresvärden får anmälan."
+          : "Berätta om bristen. Vi skickar en skriftlig anmälan till hyresvärden i ditt namn, tar emot svaret och mejlar dig när något händer. Du får en kopia av allt. Hyran kan sänkas från den dag hyresvärden får anmälan."}
       </p>
       <div className="mt-6">
-        <InfoRuta>Vi skickar anmälan i ditt namn och tar emot hyresvärdens svar. Vi kräver inga pengar och förhandlar inte åt dig.</InfoRuta>
+        <InfoRuta>
+          {betalning
+            ? `Det kostar inget att skicka in. Godkänner vi ärendet får du ett pris, från ${PRIS_MIN} kr, med pengarna tillbaka om hyresvärden inte går med på sänkt hyra. Du bestämmer själv om du vill betala.`
+            : "Vi skickar anmälan i ditt namn och tar emot hyresvärdens svar. Vi kräver inga pengar och förhandlar inte åt dig."}
+        </InfoRuta>
       </div>
       <div className="mt-8">
-        <AnmalanFormular testlage={lage === "test"} />
+        <AnmalanFormular testlage={lage === "test"} betalning={betalning} />
       </div>
     </div>
   );

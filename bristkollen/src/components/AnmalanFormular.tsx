@@ -5,7 +5,14 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type Rea
 import { BRISTTYPER } from "@/data/procentsatser";
 import { skapaBrev, type Mejltext } from "@/lib/arende/brev";
 import { skalaFoto } from "@/lib/arende/skalaFoto";
-import { FOTO_MAX_ANTAL, UPPDRAG_TEXT, valideraAnmalan, type AnmalanData, type AnmalanFalt } from "@/lib/arende/validering";
+import {
+  FOTO_MAX_ANTAL,
+  UPPDRAG_MED_KRAV_TEXT,
+  UPPDRAG_TEXT,
+  valideraAnmalan,
+  type AnmalanData,
+  type AnmalanFalt,
+} from "@/lib/arende/validering";
 import { idagIso } from "@/lib/format";
 import { HONEYPOT_FALT } from "@/lib/vantelista/validering";
 
@@ -20,6 +27,7 @@ const TOMT: Varden = {
   postnummer: "",
   ort: "",
   lagenhetsnummer: "",
+  manadshyra: "",
   hyresvardNamn: "",
   hyresvardEpost: "",
   brist: "",
@@ -36,7 +44,7 @@ const inmatning =
 const knapp =
   "inline-flex min-h-12 items-center justify-center rounded-full px-7 py-3 text-lg font-medium transition-colors disabled:opacity-70";
 
-export function AnmalanFormular({ testlage }: { testlage: boolean }) {
+export function AnmalanFormular({ testlage, betalning = false }: { testlage: boolean; betalning?: boolean }) {
   const [v, setV] = useState<Varden>(TOMT);
   const [fel, setFel] = useState<Fel>({});
   const [steg, setSteg] = useState<"fylla" | "granska" | "klar">("fylla");
@@ -260,6 +268,15 @@ export function AnmalanFormular({ testlage }: { testlage: boolean }) {
               onChange={satt("lagenhetsnummer")}
               fel={fel.lagenhetsnummer}
             />
+            <Falt
+              id="manadshyra"
+              label="Månadshyra (kr)"
+              hjalp="Står på hyresavin. Vi använder den för att uppskatta hur mycket hyran kan sänkas."
+              varde={v.manadshyra}
+              onChange={satt("manadshyra")}
+              fel={fel.manadshyra}
+              inputMode="numeric"
+            />
           </Del>
 
           <Del rubrik="Hyresvärden">
@@ -475,7 +492,7 @@ export function AnmalanFormular({ testlage }: { testlage: boolean }) {
                 className="mt-1 h-6 w-6 shrink-0"
               />
               <label htmlFor="a-uppdrag">
-                {UPPDRAG_TEXT} Uppgifterna stämmer.{" "}
+                {betalning ? UPPDRAG_MED_KRAV_TEXT : UPPDRAG_TEXT} Uppgifterna stämmer.{" "}
                 <Link href="/integritet" className="font-semibold text-primar underline">
                   Så hanterar vi dina uppgifter
                 </Link>

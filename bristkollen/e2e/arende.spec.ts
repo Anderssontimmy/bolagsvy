@@ -10,6 +10,7 @@ test("hela ärendet i testläge: anmälan, granskning, svar, kundens svar och av
   await page.getByLabel("Postnummer").fill("12345");
   await page.getByLabel("Ort").fill("Exempelstad");
   await page.getByLabel("Lägenhetsnummer").fill("1102");
+  await page.getByLabel("Månadshyra (kr)").fill("8500");
   await page.getByLabel("Hyresvärdens namn").fill("Exempelbostäder AB");
   await page.getByLabel("Hyresvärdens e-postadress för felanmälan").fill("felanmalan@exempelbostader.se");
   await page.getByLabel("Vilken typ av brist?").selectOption("kyla");
