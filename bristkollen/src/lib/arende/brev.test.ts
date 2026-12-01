@@ -50,6 +50,18 @@ describe("skapaBekraftelse", () => {
     expect(mejl.text).toContain("Ingenting har skickats än");
     expect(mejl.text).toContain(brev.text);
   });
+  it("säger att man granskar och skickar anmälan när betalning är av", () => {
+    const mejl = skapaBekraftelse(ANMALAN, skapaBrev(ANMALAN), "https://exempel.se/anmal/bekrafta#abc");
+    expect(mejl.text).toContain("Öppna länken för att granska och skicka anmälan:");
+    expect(mejl.text).not.toContain("förrän du har betalat");
+  });
+  it("säger att inget skickas före betalning när betalning är på", () => {
+    const mejl = skapaBekraftelse(ANMALAN, skapaBrev(ANMALAN), "https://exempel.se/anmal/bekrafta#abc", true);
+    expect(mejl.text).toContain(
+      "Ingenting har skickats än. Öppna länken för att bekräfta anmälan. Sedan går vi igenom ärendet och mejlar dig ett pris – ingenting skickas till hyresvärden förrän du har betalat:\nhttps://exempel.se/anmal/bekrafta#abc",
+    );
+    expect(mejl.text).not.toContain("granska och skicka anmälan");
+  });
 });
 
 describe("påminnelse", () => {

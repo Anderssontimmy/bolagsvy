@@ -2,7 +2,8 @@ import sharp from "sharp";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RESERV_TOLKNING } from "@/lib/ai/typer";
 import { ANMALAN } from "@/lib/arende/testdata";
-import { idagSverige } from "@/lib/arende/tjanst";
+import { hamtaTjanster, idagSverige, sha256 } from "@/lib/arende/tjanst";
+import { UPPDRAG_MED_KRAV_VERSION, UPPDRAG_VERSION } from "@/lib/arende/validering";
 import { POST as bekrafta } from "./bekrafta/route";
 import { POST as skapa } from "./route";
 import { POST as granska } from "./granska/route";
@@ -34,6 +35,15 @@ async function nyttArende(foton: Blob[] = []) {
   const { testlank } = (await svar.json()) as { testlank: string };
   expect(testlank).toMatch(/^http:\/\/localhost:3000\/anmal\/bekrafta#/);
   return testlank.split("#")[1];
+}
+
+/** Ärendet som sparades, hämtat via bekräftelsetoken. */
+async function lagrat(token: string) {
+  const t = hamtaTjanster();
+  if (t.lage === "av") throw new Error("tjänsten är avstängd");
+  const a = await t.lagring.hamtaViaBekrafta(sha256(token));
+  if (!a) throw new Error("ärendet saknas");
+  return a;
 }
 
 afterEach(() => {
@@ -98,6 +108,54 @@ describe("ärende i testläge", () => {
     const svar = await (await json(utkast, { brist: "kyla", beskrivning: ANMALAN.beskrivning, temperatur: 16.5 })).json();
     expect(svar).toEqual({ ok: true, text: ANMALAN.beskrivning, ai: false });
     expect((await json(utkast, { brist: "kyla", beskrivning: "kort" })).status).toBe(400);
+  });
+});
+
+describe("månadshyra och uppdragsversion", () => {
+  const UPPDATERAD = "Sidan har uppdaterats. Ladda om sidan och skicka igen.";
+
+  it("sparar månadshyran och den vanliga uppdragsversionen när betalning är av", async () => {
+    const a = await lagrat(await nyttArende());
+    expect(a.manadshyra).toBe(ANMALAN.manadshyra);
+    expect(a.uppdragVersion).toBe(UPPDRAG_VERSION);
+  });
+
+  it("sparar uppdraget med krav och hela kronor när betalning är på", async () => {
+    vi.stubEnv("HALVHYRA_TESTBETALNING", "ja");
+    const svar = await skapaMed({ ...ANMALAN, manadshyra: "8 500,90", uppdrag: true, uppdragVersion: UPPDRAG_MED_KRAV_VERSION });
+    expect(svar.status).toBe(200);
+    const { testlank } = (await svar.json()) as { testlank: string };
+    expect(await lagrat(testlank.split("#")[1])).toMatchObject({ manadshyra: 8500, uppdragVersion: UPPDRAG_MED_KRAV_VERSION });
+  });
+
+  it("bekräftelsesidan får veta om betalning är på, så att texterna stämmer", async () => {
+    const token = await nyttArende();
+    expect((await (await json(bekrafta, { token })).json()).betalning).toBe(false);
+    vi.stubEnv("HALVHYRA_TESTBETALNING", "ja");
+    expect((await (await json(bekrafta, { token })).json()).betalning).toBe(true);
+    expect((await (await json(bekrafta, { token, skicka: true })).json()).betalning).toBe(true);
+  });
+
+  it("stoppar en anmälan utan månadshyra", async () => {
+    const svar = await skapaMed({ ...ANMALAN, manadshyra: "", uppdrag: true });
+    expect(svar.status).toBe(400);
+    expect((await svar.json()).fel.manadshyra).toBe("Skriv din månadshyra i kronor, till exempel 8 500.");
+  });
+
+  it("stoppar när sidan visade ett annat uppdrag än det servern kräver", async () => {
+    // Betalning av, men formuläret visade uppdraget med krav.
+    let svar = await skapaMed({ ...ANMALAN, uppdrag: true, uppdragVersion: UPPDRAG_MED_KRAV_VERSION });
+    expect(svar.status).toBe(409);
+    expect((await svar.json()).meddelande).toBe(UPPDATERAD);
+
+    vi.stubEnv("HALVHYRA_TESTBETALNING", "ja");
+    // Betalning på, men formuläret visade det gamla uppdraget.
+    svar = await skapaMed({ ...ANMALAN, uppdrag: true, uppdragVersion: UPPDRAG_VERSION });
+    expect(svar.status).toBe(409);
+    expect((await svar.json()).meddelande).toBe(UPPDATERAD);
+    // Betalning på och ingen version alls: en gammal öppen flik.
+    svar = await skapaMed({ ...ANMALAN, uppdrag: true });
+    expect(svar.status).toBe(409);
   });
 });
 

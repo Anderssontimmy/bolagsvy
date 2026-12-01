@@ -69,6 +69,18 @@ describe("granskning", () => {
     expect(m.text).toContain("Du får ett mejl när den är skickad.");
     expect(m.text).toContain("Håll aldrig inne hyran");
   });
+  it("lovar inget utskick före betalning när betalning är på", () => {
+    const saljare = { namn: "TK innovations", adress: "Eskilstuna" };
+    const m = kundMejl("granskas", a, LANK, "2026-12-01", { betalaLank: "", saljare });
+    expect(m.amne).toBe("Vi går igenom din anmälan");
+    expect(m.text).toContain(
+      "Tack för din anmälan. Vi går igenom den och mejlar dig ett pris. Ingenting skickas till Exempelbostäder AB förrän du har betalat.",
+    );
+    expect(m.text).not.toContain("Du får ett mejl när den är skickad.");
+    expect(m.text).not.toContain("så snart vi har kontrollerat den");
+    expect(m.text).toContain("Håll aldrig inne hyran");
+    expect(m.text).toContain(LANK);
+  });
   it("skickar ägarens förklaring när anmälan avvisas", () => {
     const m = kundMejl("avvisad", { ...a, avvisadOrsak: "Hyresvärdens adress verkar fel." }, LANK, "2026-12-01");
     expect(m.amne).toBe("Vi kan inte skicka din anmälan");

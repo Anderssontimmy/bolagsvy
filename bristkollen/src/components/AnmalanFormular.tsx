@@ -8,7 +8,9 @@ import { skalaFoto } from "@/lib/arende/skalaFoto";
 import {
   FOTO_MAX_ANTAL,
   UPPDRAG_MED_KRAV_TEXT,
+  UPPDRAG_MED_KRAV_VERSION,
   UPPDRAG_TEXT,
+  UPPDRAG_VERSION,
   valideraAnmalan,
   type AnmalanData,
   type AnmalanFalt,
@@ -44,7 +46,7 @@ const inmatning =
 const knapp =
   "inline-flex min-h-12 items-center justify-center rounded-full px-7 py-3 text-lg font-medium transition-colors disabled:opacity-70";
 
-export function AnmalanFormular({ testlage, betalning = false }: { testlage: boolean; betalning?: boolean }) {
+export function AnmalanFormular({ testlage, betalning }: { testlage: boolean; betalning: boolean }) {
   const [v, setV] = useState<Varden>(TOMT);
   const [fel, setFel] = useState<Fel>({});
   const [steg, setSteg] = useState<"fylla" | "granska" | "klar">("fylla");
@@ -166,6 +168,8 @@ export function AnmalanFormular({ testlage, betalning = false }: { testlage: boo
           beskrivningKund: v.beskrivning,
           beskrivningAi: aiText,
           uppdrag,
+          // Versionen av uppdragstexten som visades, så att det sparade samtycket stämmer med det kunden såg.
+          uppdragVersion: betalning ? UPPDRAG_MED_KRAV_VERSION : UPPDRAG_VERSION,
           [HONEYPOT_FALT]: honeypot.current?.value ?? "",
         }),
       );
@@ -271,7 +275,7 @@ export function AnmalanFormular({ testlage, betalning = false }: { testlage: boo
             <Falt
               id="manadshyra"
               label="Månadshyra (kr)"
-              hjalp="Står på hyresavin. Vi använder den för att uppskatta hur mycket hyran kan sänkas."
+              hjalp="Hyran för själva lägenheten per månad, utan till exempel parkering eller förråd. Står på hyresavin."
               varde={v.manadshyra}
               onChange={satt("manadshyra")}
               fel={fel.manadshyra}
@@ -500,8 +504,9 @@ export function AnmalanFormular({ testlage, betalning = false }: { testlage: boo
               </label>
             </div>
             <p className="mt-4 text-[0.95rem] text-dampad">
-              Vi skickar först en länk till {granskad.data.epost}. Ingenting går till hyresvärden förrän du har
-              öppnat länken och tryckt på Skicka.
+              {betalning
+                ? `Vi skickar först en länk till ${granskad.data.epost}. När du har bekräftat går vi igenom ärendet och mejlar dig ett pris. Ingenting går till hyresvärden förrän du har betalat.`
+                : `Vi skickar först en länk till ${granskad.data.epost}. Ingenting går till hyresvärden förrän du har öppnat länken och tryckt på Skicka.`}
             </p>
             {serverfel && (
               <p className="mt-4 rounded-xl border-2 border-glod bg-glod-ljus p-3 font-semibold" role="alert">
@@ -526,8 +531,10 @@ export function AnmalanFormular({ testlage, betalning = false }: { testlage: boo
             Kolla din e-post
           </h2>
           <p className="mt-3">
-            Vi har skickat en länk till <strong>{granskad.data.epost}</strong>. Öppna länken och tryck på Skicka. Då
-            går anmälan till {granskad.data.hyresvardNamn}. Länken gäller i 24 timmar.
+            Vi har skickat en länk till <strong>{granskad.data.epost}</strong>.{" "}
+            {betalning
+              ? `Öppna länken och bekräfta anmälan. Sedan går vi igenom ärendet och mejlar dig ett pris. Ingenting går till ${granskad.data.hyresvardNamn} förrän du har betalat. Länken gäller i 24 timmar.`
+              : `Öppna länken och tryck på Skicka. Då går anmälan till ${granskad.data.hyresvardNamn}. Länken gäller i 24 timmar.`}
           </p>
           <p className="mt-3 text-[0.95rem] text-dampad">Hittar du inte mejlet? Titta i skräpposten.</p>
           {testlank && (

@@ -119,7 +119,7 @@ export function valideraAnmalan(body: unknown, idag: string): AnmalanValidering 
       postnummer,
       ort,
       lagenhetsnummer,
-      manadshyra: Math.round(hyra as number),
+      manadshyra: Math.floor(hyra as number),
       hyresvardNamn,
       hyresvardEpost,
       brist: brist as BristId,
@@ -134,8 +134,8 @@ export const UPPDRAG_VERSION = "2026-11-27-utkast";
 export const UPPDRAG_TEXT = `Jag ger ${brand.namn} i uppdrag att anmäla bristen i mitt namn, ta emot hyresvärdens svar och hålla mig uppdaterad. ${brand.namn} kräver inga pengar och förhandlar inte åt mig.`;
 
 /** Uppdraget när betalning är på: vi skickar också ett krav på hyresnedsättning. Utkast – se docs/JURIST-TODO.md. */
-export const UPPDRAG_MED_KRAV_VERSION = "2026-11-30-utkast-krav";
-export const UPPDRAG_MED_KRAV_TEXT = `Jag ger ${brand.namn} i uppdrag att anmäla bristen i mitt namn, ta emot hyresvärdens svar, hålla mig uppdaterad och skicka ett krav på hyresnedsättning i mitt namn. ${brand.namn} förhandlar inte åt mig och företräder mig inte i hyresnämnden.`;
+export const UPPDRAG_MED_KRAV_VERSION = "2026-12-01-utkast-krav";
+export const UPPDRAG_MED_KRAV_TEXT = `Jag ger ${brand.namn} i uppdrag att anmäla bristen i mitt namn, ta emot hyresvärdens svar, hålla mig uppdaterad och skicka ett krav på hyresnedsättning i mitt namn. Uppdraget börjar när jag har betalat priset jag får efter granskningen – inget skickas innan dess. ${brand.namn} förhandlar inte åt mig och företräder mig inte i hyresnämnden.`;
 
 export function valideraKundsvar(varde: unknown): { ok: true; text: string } | { ok: false; fel: string } {
   const text = typeof varde === "string" ? varde.replace(/\r\n/g, "\n").trim() : "";

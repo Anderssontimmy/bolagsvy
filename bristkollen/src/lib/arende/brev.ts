@@ -92,14 +92,17 @@ ${sidfot(a.kundNamn)}`,
   };
 }
 
-export function skapaBekraftelse(d: AnmalanData, brev: Mejltext, lank: string): Mejltext {
+export function skapaBekraftelse(d: AnmalanData, brev: Mejltext, lank: string, betalning = false): Mejltext {
+  const steg = betalning
+    ? "Öppna länken för att bekräfta anmälan. Sedan går vi igenom ärendet och mejlar dig ett pris – ingenting skickas till hyresvärden förrän du har betalat:"
+    : "Öppna länken för att granska och skicka anmälan:";
   return {
     amne: `Bekräfta din anmälan till ${d.hyresvardNamn}`,
     text: `Hej ${d.namn}!
 
 Du har bett ${brand.namn} att skicka en anmälan om brist till ${d.hyresvardNamn} (${d.hyresvardEpost}).
 
-Ingenting har skickats än. Öppna länken för att granska och skicka anmälan:
+Ingenting har skickats än. ${steg}
 ${lank}
 
 Länken gäller i 24 timmar. Har du inte bett om det här? Då kan du strunta i mejlet.

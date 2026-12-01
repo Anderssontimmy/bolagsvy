@@ -33,6 +33,7 @@ export async function POST(request: Request) {
       skickad: a.skickad,
       sidaLank: a.status === "vantar_bekraftelse" ? null : lank,
       testlage: t.lage === "test",
+      betalning: t.betalning !== null,
       // I testläge visas granskningslänken på skärmen, eftersom inget mejl skickas till ägaren.
       ...(t.lage === "test" && a.status === "vantar_granskning" ? { granskaLank: granskaLank(t, a, bas) } : {}),
     });
@@ -49,6 +50,7 @@ export async function POST(request: Request) {
       granskas,
       sidaLank: lank,
       testlage: t.lage === "test",
+      betalning: t.betalning !== null,
       ...(t.lage === "test" && granskas ? { granskaLank: granskaLank(t, a, bas) } : {}),
     });
   } catch (e) {

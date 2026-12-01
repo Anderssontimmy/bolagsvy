@@ -43,12 +43,17 @@ type K = Pick<
   | "utfallBelopp"
 >;
 
-function mejlGranskas(a: K, lank: string): Mejltext {
+function mejlGranskas(a: K, lank: string, extra: MejlExtra): Mejltext {
+  // Med betalning på skickas ingenting till hyresvärden förrän kunden har betalat.
+  const vad =
+    extra.saljare !== null
+      ? `Vi går igenom den och mejlar dig ett pris. Ingenting skickas till ${a.hyresvardNamn} förrän du har betalat.`
+      : `Vi går igenom den och skickar den till ${a.hyresvardNamn} så snart vi har kontrollerat den. Du får ett mejl när den är skickad.`;
   return {
     amne: "Vi går igenom din anmälan",
     text: `${hej(a)}
 
-Tack för din anmälan. Vi går igenom den och skickar den till ${a.hyresvardNamn} så snart vi har kontrollerat den. Du får ett mejl när den är skickad.
+Tack för din anmälan. ${vad}
 
 Hyran kan sänkas från den dag hyresvärden får anmälan, så vi försöker vara snabba.
 
@@ -223,7 +228,7 @@ export type MejlExtra = { betalaLank: string; saljare: Saljare | null };
 export function kundMejl(typ: KundMejl, a: K, lank: string, idag: string, extra: MejlExtra = { betalaLank: "", saljare: null }): Mejltext {
   switch (typ) {
     case "granskas":
-      return mejlGranskas(a, lank);
+      return mejlGranskas(a, lank, extra);
     case "avvisad":
       return mejlAvvisad(a, lank);
     case "skickad":

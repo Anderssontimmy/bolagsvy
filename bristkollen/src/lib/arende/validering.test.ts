@@ -120,9 +120,23 @@ describe("avvisning", () => {
 
 describe("månadshyra i anmälan", () => {
   const med = (manadshyra: unknown) => valideraAnmalan({ ...ANMALAN, manadshyra, uppdrag: true }, "2026-12-20");
-  it("godtar hela kronor med mellanslag", () => {
-    const r = med("8 500");
+  it.each([
+    { skal: "mellanslag", varde: "8 500" },
+    { skal: "hårt mellanslag (U+00A0)", varde: `8${String.fromCharCode(0xa0)}500` },
+    { skal: "smalt hårt mellanslag (U+202F)", varde: `8${String.fromCharCode(0x202f)}500` },
+    { skal: "ören, som avrundas nedåt", varde: "8500,50" },
+    { skal: "ett tal", varde: 8500 },
+  ])("godtar $skal", ({ varde }) => {
+    const r = med(varde);
     expect(r.ok && !r.spam && r.data.manadshyra).toBe(8500);
+  });
+  it.each([
+    { varde: 499, ok: false },
+    { varde: 500, ok: true },
+    { varde: 100000, ok: true },
+    { varde: 100001, ok: false },
+  ])("gränsen: $varde kr ger ok=$ok", ({ varde, ok }) => {
+    expect(med(varde).ok).toBe(ok);
   });
   it.each(["", "12", "200000", "åtta tusen"])("stoppar %s", (v) => {
     const r = med(v);
@@ -134,6 +148,11 @@ describe("månadshyra i anmälan", () => {
 it("uppdraget med krav nämner kravet och att vi inte förhandlar", () => {
   expect(UPPDRAG_MED_KRAV_TEXT).toContain("skicka ett krav på hyresnedsättning i mitt namn");
   expect(UPPDRAG_MED_KRAV_TEXT).toContain("förhandlar inte åt mig och företräder mig inte i hyresnämnden");
+});
+
+it("uppdraget med krav säger att inget skickas före betalning", () => {
+  expect(UPPDRAG_MED_KRAV_TEXT).toContain("Uppdraget börjar när jag har betalat priset jag får efter granskningen");
+  expect(UPPDRAG_MED_KRAV_TEXT).toContain("inget skickas innan dess");
 });
 
 describe("valideraBelopp", () => {

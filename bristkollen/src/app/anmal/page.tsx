@@ -51,7 +51,7 @@ async function Innehall() {
     <div className="mx-auto max-w-2xl px-4 py-10 break-words sm:px-6 sm:py-14">
       <p className="text-lg text-dampad">
         {betalning
-          ? "Berätta om bristen. Vi skickar en skriftlig anmälan till hyresvärden i ditt namn, tar emot svaret, mejlar dig när något händer och skickar ett krav på hyresnedsättning när bristen är åtgärdad. Du får en kopia av allt. Hyran kan sänkas från den dag hyresvärden får anmälan."
+          ? "Berätta om bristen. Vi skickar en skriftlig anmälan till hyresvärden i ditt namn, tar emot svaret, mejlar dig när något händer och skickar ett krav på hyresnedsättning när bristen är åtgärdad, eller senast 45 dagar efter anmälan. Du får en kopia av allt. Hyran kan sänkas från den dag hyresvärden får anmälan."
           : "Berätta om bristen. Vi skickar en skriftlig anmälan till hyresvärden i ditt namn, tar emot svaret och mejlar dig när något händer. Du får en kopia av allt. Hyran kan sänkas från den dag hyresvärden får anmälan."}
       </p>
       <div className="mt-6">

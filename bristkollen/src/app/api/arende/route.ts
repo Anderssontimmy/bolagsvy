@@ -31,6 +31,13 @@ export async function POST(request: Request) {
     return olasligt();
   }
 
+  // Samtycket som sparas ska vara texten kunden såg. Har sidan en annan version än servern (t.ex. en gammal öppen flik) får kunden ladda om.
+  const uppdragVersion = t.betalning ? UPPDRAG_MED_KRAV_VERSION : UPPDRAG_VERSION;
+  const visadVersion = body.uppdragVersion;
+  if (visadVersion === undefined ? t.betalning !== null : visadVersion !== uppdragVersion) {
+    return fel("Sidan har uppdaterats. Ladda om sidan och skicka igen.", 409);
+  }
+
   const resultat = valideraAnmalan(body, idagSverige());
   if (!resultat.ok) return Response.json({ ok: false, fel: resultat.fel }, { status: 400 });
   if (resultat.spam) return Response.json({ ok: true });
@@ -74,7 +81,7 @@ export async function POST(request: Request) {
     amne: brev.amne,
     brevtext: brev.text,
     brevSha256: sha256(`${brev.amne}\n\n${brev.text}`),
-    uppdragVersion: t.betalning ? UPPDRAG_MED_KRAV_VERSION : UPPDRAG_VERSION,
+    uppdragVersion,
     skapad: new Date(nu).toISOString(),
     skickad: null,
     skickadDatum: null,
@@ -126,7 +133,7 @@ export async function POST(request: Request) {
       });
     }
     if (t.epost) {
-      const mejl = skapaBekraftelse(d, brev, lank);
+      const mejl = skapaBekraftelse(d, brev, lank, t.betalning !== null);
       await t.epost.skicka({ fran: t.fran, till: [d.epost], amne: mejl.amne, text: mejl.text, idempotensnyckel: `bekrafta-${id}` });
     }
   } catch (e) {

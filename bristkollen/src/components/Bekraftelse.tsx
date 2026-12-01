@@ -20,6 +20,8 @@ type Anmalan = {
   /** Bara i testläge: länken som annars mejlas till ägaren. */
   granskaLank?: string;
   testlage: boolean;
+  /** Betalning är på: ingenting går till hyresvärden förrän kunden har betalat. */
+  betalning: boolean;
 };
 
 /** skickad: gick direkt till hyresvärden. granskas: väntar på att ägaren går igenom den. */
@@ -117,8 +119,9 @@ export function Bekraftelse() {
         {t.resultat === "granskas" ? (
           <>
             <p className="mt-3 text-lg">
-              Vi skickar den till {t.a.hyresvardNamn} ({t.a.hyresvardEpost}) så snart vi har kontrollerat den. Du får
-              ett mejl när den är skickad.
+              {t.a.betalning
+                ? `Vi går igenom ärendet och mejlar dig ett pris. Ingenting skickas till ${t.a.hyresvardNamn} (${t.a.hyresvardEpost}) förrän du har betalat.`
+                : `Vi skickar den till ${t.a.hyresvardNamn} (${t.a.hyresvardEpost}) så snart vi har kontrollerat den. Du får ett mejl när den är skickad.`}
             </p>
             <p className="mt-3">
               Hyran kan sänkas från den dag hyresvärden får anmälan, så vi försöker vara snabba. Betala hyran som
@@ -203,7 +206,11 @@ export function Bekraftelse() {
           <strong>Testläge.</strong> Inget mejl skickas när du trycker på knappen.
         </p>
       )}
-      <p>Läs igenom anmälan en sista gång. När du trycker på knappen skickas den till hyresvärden.</p>
+      <p>
+        {a.betalning
+          ? "Läs igenom anmälan en sista gång. När du trycker på knappen går vi igenom ärendet och mejlar dig ett pris. Ingenting skickas till hyresvärden förrän du har betalat."
+          : "Läs igenom anmälan en sista gång. När du trycker på knappen skickas den till hyresvärden."}
+      </p>
       <div className="overflow-hidden rounded-2xl border border-linje bg-yta">
         <dl className="grid grid-cols-1 gap-x-4 gap-y-1 border-b border-linje bg-frost px-5 py-4 text-[0.95rem] sm:grid-cols-[auto_minmax(0,1fr)]">
           <dt className="text-dampad">Till</dt>
