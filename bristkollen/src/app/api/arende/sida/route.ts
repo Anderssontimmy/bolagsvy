@@ -1,7 +1,8 @@
-/** Kundens ärendesida: visa ärendet, svara hyresvärden eller markera bristen som åtgärdad. */
+/** Kundens ärendesida: visa ärendet, svara hyresvärden, markera bristen som åtgärdad eller begära krav. */
 import { avstangd, basAdress, fel, forManga, ipFran, lasJson, olasligt } from "@/lib/arende/http";
 import { uppskattningText } from "@/lib/arende/kundmejl";
-import { hantera } from "@/lib/arende/motor";
+import { betalaLank, hantera } from "@/lib/arende/motor";
+import { kanBegaraKravIdag, kanSvara } from "@/lib/arende/status";
 import { hamtaTjanster, idagSverige, lasSidaToken, type AktivaTjanster } from "@/lib/arende/tjanst";
 import { valideraAtgardad, valideraKundsvar } from "@/lib/arende/validering";
 import { skapaBegransare } from "@/lib/vantelista/begransning";
@@ -31,6 +32,9 @@ export async function POST(request: Request) {
       if (!v.ok) return fel(v.fel, 400);
       const efter = await hantera(t, a, { typ: "kundenAtgardad", datum: v.datum, idag }, bas);
       if (!efter) return fel("Ärendet är redan avslutat.", 409);
+    } else if (handling === "krav") {
+      const efter = await hantera(t, a, { typ: "kravBegart", idag: idagSverige() }, bas);
+      if (!efter) return fel("Kravet är redan på väg, eller kan inte begäras just nu.", 409);
     } else if (handling !== "visa") {
       return olasligt();
     }
@@ -38,14 +42,15 @@ export async function POST(request: Request) {
     console.error(`Ärendesidan misslyckades (ärende ${a.id}):`, e instanceof Error ? e.message : "okänt fel");
     return fel("Det gick inte att skicka just nu. Försök igen om en stund.", 502);
   }
-  return Response.json(await vy(t, kortId));
+  return Response.json(await vy(t, kortId, bas));
 }
 
-async function vy(t: AktivaTjanster, kortId: string) {
+async function vy(t: AktivaTjanster, kortId: string, bas: string) {
   const a = await t.lagring.hamtaViaKortId(kortId);
   if (!a) throw new Error("Ärendet försvann");
   const meddelanden = await t.lagring.meddelanden(a.id);
   const bilagor = await t.lagring.bilagor(a.id);
+  const betald = a.betald !== null;
   return {
     status: a.status,
     hyresvardNamn: a.hyresvardNamn,
@@ -57,7 +62,22 @@ async function vy(t: AktivaTjanster, kortId: string) {
     atgardad: a.atgardad,
     avvisadOrsak: a.avvisadOrsak,
     paminnelser: a.paminnelser,
-    uppskattning: a.status === "atgardad" ? uppskattningText(a, idagSverige()) : null,
+    uppskattning: a.status === "atgardad" && !betald ? uppskattningText(a, idagSverige()) : null,
+    betald,
+    pris: a.pris,
+    betalaSenast: a.betalaSenast,
+    betalaLank: a.status === "vantar_betalning" && !betald ? betalaLank(t, a, bas) : null,
+    kravStatus: a.kravStatus,
+    kravFran: a.kravFran,
+    kravTill: a.kravTill,
+    kravBelopp: a.kravBelopp,
+    kravSkickad: a.kravSkickad,
+    garantiSlut: a.garantiSlut,
+    utfall: a.utfall,
+    utfallBelopp: a.utfallBelopp,
+    kanSvara: kanSvara(a),
+    // Knappen "Kräv nedsättning för tiden hittills": bara när bristen finns kvar och minst en dag har gått.
+    kanBegaraKrav: kanBegaraKravIdag(a, idagSverige()) && (a.status === "skickad" || a.status === "besvarad"),
     testlage: t.lage === "test",
     meddelanden: meddelanden.map((m) => ({
       id: m.id,
