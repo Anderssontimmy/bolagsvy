@@ -4,12 +4,12 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { knappPrimar, knappSekundar } from "@/components/knappar";
 import { KATEGORI_TEXT, RESERV_TOLKNING, type Kategori } from "@/lib/ai/typer";
-import { datumText, idagIso, tidText } from "@/lib/format";
+import { datumText, idagIso, kronor, tidText } from "@/lib/format";
 
 type Meddelande = {
   id: string;
   riktning: "ut" | "in";
-  typ: "anmalan" | "paminnelse" | "kundsvar" | "hyresvardssvar" | "okand_avsandare";
+  typ: "anmalan" | "paminnelse" | "kundsvar" | "krav" | "hyresvardssvar" | "okand_avsandare";
   fran: string;
   amne: string;
   text: string;
@@ -20,7 +20,16 @@ type Meddelande = {
 };
 type Bilaga = { id: string; meddelandeId: string | null; kalla: "kund" | "hyresvard"; filnamn: string; mime: string; lank: string };
 type Vy = {
-  status: "vantar_bekraftelse" | "vantar_granskning" | "avvisad" | "skickad" | "besvarad" | "atgardad";
+  status:
+    | "vantar_bekraftelse"
+    | "vantar_granskning"
+    | "avvisad"
+    | "vantar_betalning"
+    | "obetald"
+    | "skickad"
+    | "besvarad"
+    | "atgardad"
+    | "avbruten";
   hyresvardNamn: string;
   hyresvardEpost: string;
   amne: string;
@@ -29,6 +38,20 @@ type Vy = {
   atgardad: string | null;
   avvisadOrsak: string | null;
   uppskattning: string | null;
+  betald: boolean;
+  pris: number | null;
+  betalaSenast: string | null;
+  betalaLank: string | null;
+  kravStatus: "vantar_granskning" | "skickat" | null;
+  kravFran: string | null;
+  kravTill: string | null;
+  kravBelopp: number | null;
+  kravSkickad: string | null;
+  garantiSlut: string | null;
+  utfall: "ja" | "nej" | "utgatt" | null;
+  utfallBelopp: number | null;
+  kanSvara: boolean;
+  kanBegaraKrav: boolean;
   testlage: boolean;
   meddelanden: Meddelande[];
   bilagor: Bilaga[];
@@ -38,6 +61,7 @@ const RUBRIK: Record<Meddelande["typ"], string> = {
   anmalan: "Anmälan skickad",
   paminnelse: "Påminnelse skickad",
   kundsvar: "Du svarade",
+  krav: "Krav på hyresnedsättning skickat",
   hyresvardssvar: "Hyresvärden svarade",
   okand_avsandare: "Mejl från okänd avsändare",
 };
@@ -45,10 +69,14 @@ const STATUS: Record<Vy["status"], string> = {
   vantar_bekraftelse: "Inte skickad än",
   vantar_granskning: "Vi går igenom din anmälan",
   avvisad: "Anmälan skickades inte",
+  vantar_betalning: "Väntar på betalning",
+  obetald: "Stängt – ingen betalning",
   skickad: "Skickad – väntar på svar",
   besvarad: "Hyresvärden har svarat",
   atgardad: "Avslutat – bristen är åtgärdad",
+  avbruten: "Avslutat – pengarna är återbetalade",
 };
+const d = (datum: string | null) => (datum ? datumText(datum) : "");
 const inmatning = "block w-full rounded-xl border border-linje bg-yta px-4 py-3 text-lg text-black focus:border-primar";
 const lasToken = () => window.location.hash.slice(1);
 
@@ -69,8 +97,7 @@ export function ArendeSida() {
   const [svarText, setSvarText] = useState("");
   // Sätts när ärendet har hämtats – dagens datum får inte läsas när sidan förrenderas.
   const [datum, setDatum] = useState("");
-  const [hyra, setHyra] = useState("");
-  const [arbetar, setArbetar] = useState<"" | "svara" | "atgardad" | "simulera">("");
+  const [arbetar, setArbetar] = useState<"" | "svara" | "atgardad" | "simulera" | "krav">("");
 
   useEffect(() => {
     let avbruten = false;
@@ -92,7 +119,7 @@ export function ArendeSida() {
     };
   }, []);
 
-  async function utfor(typ: "svara" | "atgardad" | "simulera", body: Record<string, unknown>, lyckat: string) {
+  async function utfor(typ: "svara" | "atgardad" | "simulera" | "krav", body: Record<string, unknown>, lyckat: string) {
     setArbetar(typ);
     setFel("");
     setKlart("");
@@ -125,7 +152,11 @@ export function ArendeSida() {
 
   async function atgardad(e: FormEvent) {
     e.preventDefault();
-    await utfor("atgardad", { handling: "atgardad", datum, manadshyra: hyra }, "Ärendet är avslutat.");
+    await utfor(
+      "atgardad",
+      { handling: "atgardad", datum },
+      vy?.betald ? "Tack! Vi tar fram kravet och mejlar dig när det är skickat." : "Ärendet är avslutat.",
+    );
   }
 
   if (laddar) return <p aria-live="polite">Hämtar ditt ärende …</p>;
@@ -138,6 +169,7 @@ export function ArendeSida() {
   }
 
   const oppen = vy.status === "skickad" || vy.status === "besvarad";
+  const kanSvara = vy.kanSvara;
   const bilagorFor = (m: Meddelande) => vy.bilagor.filter((b) => (m.typ === "anmalan" ? b.kalla === "kund" : b.meddelandeId === m.id));
 
   return (
@@ -145,7 +177,7 @@ export function ArendeSida() {
       <section className="rounded-xl bg-gra p-5 sm:p-6" aria-labelledby="status-rubrik">
         <p className="text-sm font-medium text-primar">Status</p>
         <h2 id="status-rubrik" className="mt-1 text-2xl">
-          {STATUS[vy.status]}
+          {vy.betald && vy.status === "atgardad" ? "Bristen är åtgärdad" : STATUS[vy.status]}
         </h2>
         <p className="mt-2 text-dampad">
           Anmälan till {vy.hyresvardNamn} ({vy.hyresvardEpost}){vy.skickad ? `, skickad ${tidText(vy.skickad)}` : ""}.
@@ -157,7 +189,7 @@ export function ArendeSida() {
           <p>
             <strong>Testläge.</strong> Inga mejl skickas.
           </p>
-          {oppen && (
+          {kanSvara && (
             <button
               type="button"
               onClick={() => utfor("simulera", {}, "Hyresvärden har svarat (simulerat).")}
@@ -240,7 +272,7 @@ export function ArendeSida() {
         </ol>
       </section>
 
-      {oppen && (
+      {kanSvara && (
         <section aria-labelledby="svara-rubrik" className="rounded-xl border border-linje bg-yta p-5 sm:p-6">
           <h2 id="svara-rubrik" className="text-2xl">
             Svara hyresvärden
@@ -263,7 +295,7 @@ export function ArendeSida() {
           <h2 id="atgardad-rubrik" className="text-2xl">
             Är bristen åtgärdad?
           </h2>
-          <form onSubmit={atgardad} className="mt-4 grid gap-4 sm:grid-cols-2">
+          <form onSubmit={atgardad} className="mt-4 grid gap-4">
             <div>
               <label htmlFor="datum" className="block font-semibold">
                 Datum då bristen åtgärdades
@@ -279,27 +311,100 @@ export function ArendeSida() {
               />
             </div>
             <div>
-              <label htmlFor="hyra" className="block font-semibold">
-                Månadshyra <span className="font-normal text-dampad">(frivilligt)</span>
-              </label>
-              <input
-                id="hyra"
-                inputMode="numeric"
-                value={hyra}
-                onChange={(e) => setHyra(e.target.value)}
-                aria-describedby="hyra-hjalp"
-                className={`${inmatning} mt-2`}
-              />
-              <p id="hyra-hjalp" className="mt-1 text-sm text-dampad">
-                Då visar vi ungefär hur mycket hyran kan sänkas.
-              </p>
-            </div>
-            <div className="sm:col-span-2">
               <button type="submit" disabled={arbetar !== ""} className={`${knappPrimar} disabled:opacity-70`}>
                 {arbetar === "atgardad" ? "Sparar …" : "Bristen är åtgärdad"}
               </button>
             </div>
           </form>
+        </section>
+      )}
+
+      {vy.status === "vantar_betalning" && vy.betalaLank && (
+        <section aria-labelledby="betala-rubrik" className="rounded-xl border-2 border-primar bg-frost p-5 sm:p-6">
+          <h2 id="betala-rubrik" className="text-2xl">
+            Betala för att vi ska skicka anmälan
+          </h2>
+          <p className="mt-2">
+            Pris: {kronor(vy.pris ?? 0)}. Ingen moms tillkommer. Länken gäller till och med {d(vy.betalaSenast)}. Ingenting
+            skickas till hyresvärden förrän du har betalat.
+          </p>
+          <a href={vy.betalaLank} className={`${knappPrimar} mt-4`}>
+            Till betalningen
+          </a>
+        </section>
+      )}
+
+      {vy.status === "obetald" && (
+        <section aria-labelledby="obetald-rubrik" className="rounded-xl border-2 border-glod bg-glod-ljus p-5 sm:p-6">
+          <h2 id="obetald-rubrik" className="text-2xl">
+            Ärendet är stängt
+          </h2>
+          <p className="mt-2">
+            Vi fick ingen betalning, så ingenting skickades till hyresvärden. Du kan{" "}
+            <Link href="/anmal" className="font-semibold text-primar underline">
+              fylla i en ny anmälan
+            </Link>{" "}
+            eller själv skicka en skriftlig anmälan.{" "}
+            <Link href="/artiklar/sa-anmaler-du-en-brist" className="font-semibold text-primar underline">
+              Så gör du
+            </Link>
+            .
+          </p>
+        </section>
+      )}
+
+      {vy.status === "avbruten" && (
+        <section aria-labelledby="avbruten-rubrik" className="rounded-xl bg-frost p-5 sm:p-6">
+          <h2 id="avbruten-rubrik" className="text-2xl">
+            Ärendet är avslutat
+          </h2>
+          <p className="mt-2">Vi har betalat tillbaka pengarna. Vi skickar inget mer till hyresvärden i det här ärendet.</p>
+        </section>
+      )}
+
+      {vy.betald && vy.status !== "avbruten" && (
+        <section aria-labelledby="krav-rubrik" className="rounded-xl bg-gra p-5 sm:p-6">
+          <h2 id="krav-rubrik" className="text-2xl">
+            Krav på hyresnedsättning
+          </h2>
+          {vy.utfall === "ja" && (
+            <p className="mt-2">Hyresvärden har gått med på att sänka hyran med {kronor(vy.utfallBelopp ?? 0)}. Kontrollera att nedsättningen syns på din hyresavi.</p>
+          )}
+          {vy.utfall === "nej" && (
+            <p className="mt-2">Hyresvärden har inte gått med på kravet. Enligt garantin betalar vi tillbaka hela beloppet du betalade.</p>
+          )}
+          {vy.utfall === "utgatt" && (
+            <p className="mt-2">
+              Hyresvärden gick inte med på sänkt hyra inom 60 dagar efter kravet. Enligt garantin betalar vi tillbaka hela beloppet du betalade.
+            </p>
+          )}
+          {!vy.utfall && vy.kravStatus === "skickat" && (
+            <p className="mt-2">
+              Vi skickade ett krav på {kronor(vy.kravBelopp ?? 0)} för tiden {d(vy.kravFran)} till och med {d(vy.kravTill)}
+              {vy.kravSkickad ? `, den ${d(vy.kravSkickad)}` : ""}. Har hyresvärden inte gått med på sänkt hyra före {d(vy.garantiSlut)} får du tillbaka pengarna.
+            </p>
+          )}
+          {!vy.utfall && vy.kravStatus === "vantar_granskning" && (
+            <p className="mt-2">Vi går igenom kravet och mejlar dig när det är skickat till hyresvärden.</p>
+          )}
+          {!vy.utfall && vy.kravStatus === null && (
+            <>
+              <p className="mt-2">Vi skickar ett krav i ditt namn när bristen är åtgärdad, eller senast 45 dagar efter anmälan.</p>
+              {vy.kanBegaraKrav && (
+                <>
+                  <p className="mt-2">Finns bristen kvar och vill du kräva nedsättning redan nu? Då gäller kravet tiden fram till i dag.</p>
+                  <button
+                    type="button"
+                    onClick={() => utfor("krav", { handling: "krav" }, "Vi tar fram kravet och mejlar dig när det är skickat.")}
+                    disabled={arbetar !== ""}
+                    className={`${knappSekundar} mt-3`}
+                  >
+                    {arbetar === "krav" ? "Skickar …" : "Kräv nedsättning för tiden hittills"}
+                  </button>
+                </>
+              )}
+            </>
+          )}
         </section>
       )}
 
@@ -323,7 +428,7 @@ export function ArendeSida() {
         </section>
       )}
 
-      {vy.status === "atgardad" && (
+      {vy.status === "atgardad" && !vy.betald && (
         <section aria-labelledby="avslutat-rubrik" className="rounded-xl bg-frost p-5 sm:p-6">
           <h2 id="avslutat-rubrik" className="text-2xl">
             Ärendet är avslutat
