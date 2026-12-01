@@ -5994,8 +5994,10 @@ test("betalning i testläge: pris, betalning, ja med lägre belopp och återbeta
   await expect(uppdrag).not.toBeChecked();
   await uppdrag.check();
   await page.getByRole("button", { name: "Skicka bekräftelselänk till min e-post" }).click();
+  await expect(page.getByText(/Ingenting går till hyresvärden förrän du har betalat/)).toBeVisible();
   await page.getByRole("link", { name: "Öppna bekräftelselänken" }).click();
-  await page.getByRole("button", { name: /Skicka anmälan till Exempelbostäder AB/ }).click();
+  // Med betalning heter knappen "Bekräfta anmälan" – inget skickas till hyresvärden förrän kunden har betalat.
+  await page.getByRole("button", { name: "Bekräfta anmälan" }).click();
   await expect(page.getByRole("heading", { name: "Tack! Vi går igenom din anmälan" })).toBeVisible();
   const sidaLank = (await page.getByRole("link", { name: "Följ ditt ärende" }).getAttribute("href")) as string;
 
