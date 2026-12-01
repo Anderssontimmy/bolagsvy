@@ -110,7 +110,9 @@ export async function skickaAterbetalning(
     const mejlaAgare = async () => {
       if (!t.granskareEpost) return true;
       const lank = `${bas}/granska#${granskaToken(a.kortId, t.lankHemlighet)}`;
-      return mejla(t, t.granskareEpost, mejlAterbetalningMisslyckades(a, rad.belopp, lank, slutgiltigt), `aterbetalning-fel-${rad.id}-${uppdaterad.slice(0, 10)}`);
+      // Ett slutgiltigt fel mejlas bara en gång, så nyckeln saknar datum. Ett fel som kan lösa sig mejlas högst en gång per dag.
+      const nyckel = slutgiltigt ? `aterbetalning-stoppad-${rad.id}` : `aterbetalning-fel-${rad.id}-${uppdaterad.slice(0, 10)}`;
+      return mejla(t, t.granskareEpost, mejlAterbetalningMisslyckades(a, rad.belopp, lank, slutgiltigt), nyckel);
     };
     if (!slutgiltigt) {
       await t.lagring.uppdateraBetalning(rad.id, { status: "misslyckad", uppdaterad });

@@ -205,24 +205,32 @@ describe("supabaseLagring", () => {
       "https://p.supabase.co/rest/v1/halvhyra_arende?or=(status.in.(skickad,besvarad,vantar_betalning),and(status.eq.atgardad,betald.not.is.null,utfall.is.null),and(status.eq.obetald,betald.not.is.null))&select=*&order=id.asc&limit=1000&offset=0",
     );
   });
-  it("hämtar aktiva ärenden sida för sida, eftersom Supabase högst ger 1000 rader per anrop", async () => {
+  // Ett fetch som svarar med de givna sidorna i ordning, och sedan med en tom sida.
+  function sidvis(antalPerSida: number[]) {
     const anrop: string[] = [];
-    const sidor = [Array.from({ length: 1000 }, (_, i) => ({ id: `a${i}`, kort_id: `k${i}` })), [{ id: "a1000" }, { id: "a1001" }, { id: "a1002" }]];
+    let nasta = 0;
     const fetchFn = (async (url: string) => {
       anrop.push(url);
-      return new Response(JSON.stringify(sidor[anrop.length - 1] ?? []), { status: 200 });
+      const antal = antalPerSida[anrop.length - 1] ?? 0;
+      const rader = Array.from({ length: antal }, (_, i) => ({ id: `a${nasta + i}`, kort_id: `k${nasta + i}` }));
+      nasta += antal;
+      return new Response(JSON.stringify(rader), { status: 200 });
     }) as unknown as typeof fetch;
-    const alla = await supabaseLagring("https://p.supabase.co", "sb_secret", fetchFn).aktiva();
+    return { anrop, l: supabaseLagring("https://p.supabase.co", "sb_secret", fetchFn) };
+  }
+  const limitOchOffset = (anrop: string[]) => anrop.map((u) => u.match(/limit=(\d+)&offset=(\d+)$/)?.slice(1));
+  it("hämtar aktiva ärenden sida för sida tills en sida är tom (1000, 3, 0 rader)", async () => {
+    const { anrop, l } = sidvis([1000, 3, 0]);
+    const alla = await l.aktiva();
     expect(alla).toHaveLength(1003);
     expect(alla[0]).toMatchObject({ id: "a0", kortId: "k0" });
-    expect(anrop).toHaveLength(2);
-    expect(anrop.map((u) => u.match(/limit=(\d+)&offset=(\d+)$/)?.slice(1))).toEqual([["1000", "0"], ["1000", "1000"]]);
+    expect(anrop).toHaveLength(3);
+    expect(limitOchOffset(anrop)).toEqual([["1000", "0"], ["1000", "1000"], ["1000", "1003"]]);
   });
-  it("en sida med exakt 1000 rader följs av ett anrop till, som kan vara tomt", async () => {
-    let n = 0;
-    const fetchFn = (async () => new Response(JSON.stringify(++n === 1 ? Array.from({ length: 1000 }, (_, i) => ({ id: `a${i}` })) : []), { status: 200 })) as unknown as typeof fetch;
-    expect(await supabaseLagring("https://p.supabase.co", "sb_secret", fetchFn).aktiva()).toHaveLength(1000);
-    expect(n).toBe(2);
+  it("en server som ger färre än 1000 rader per sida (lägre max_rows) kapar inte listan: 500, 500, 0 rader ger 1000 ärenden", async () => {
+    const { anrop, l } = sidvis([500, 500, 0]);
+    expect(await l.aktiva()).toHaveLength(1000);
+    expect(limitOchOffset(anrop)).toEqual([["1000", "0"], ["1000", "500"], ["1000", "1000"]]);
   });
   it("sparar betalningar med on_conflict på stripe_id och känner igen dubbletter", async () => {
     const ny = falsk([{ id: "b1" }]);

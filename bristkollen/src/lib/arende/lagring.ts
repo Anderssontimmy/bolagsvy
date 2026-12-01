@@ -307,12 +307,13 @@ export function supabaseLagring(url: string, nyckel: string, fetchFn: typeof fet
     },
     bilagor: (arendeId) => rader<Bilaga>(`/halvhyra_bilaga?arende_id=eq.${id(arendeId)}&select=*&order=skapad.asc`),
     async aktiva() {
-      // Supabase ger högst 1000 rader per anrop. Sida för sida i fast ordning (id), tills en sida är kortare än full.
+      // Supabase ger högst 1000 rader per anrop, och servern kan ha en lägre gräns (max_rows). Därför sida för sida i
+      // fast ordning (id) tills en sida är tom, med nästa sida räknad från det som faktiskt kom tillbaka.
       const alla: Arende[] = [];
-      for (let start = 0; ; start += SIDSTORLEK) {
-        const sida = await rader<Arende>(`${AKTIVA_FILTER}&order=id.asc&limit=${SIDSTORLEK}&offset=${start}`);
+      for (;;) {
+        const sida = await rader<Arende>(`${AKTIVA_FILTER}&order=id.asc&limit=${SIDSTORLEK}&offset=${alla.length}`);
+        if (sida.length === 0) return alla;
         alla.push(...sida);
-        if (sida.length < SIDSTORLEK) return alla;
       }
     },
     utgangna: (nu) => rader<Arende>(`/halvhyra_arende?status=eq.vantar_bekraftelse&bekrafta_giltig_till=lt.${id(nu)}&select=*`),

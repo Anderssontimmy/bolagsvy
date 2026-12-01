@@ -95,6 +95,8 @@ describe("aterbetala", () => {
       expect(skickat[0].till).toEqual(["agare@exempel.se"]);
       expect(skickat[0].text).toContain("Vi försöker inte igen");
       expect(skickat[0].text).not.toContain("Vi försöker igen i morgon");
+      // Eget nyckelnamn utan datum: mejlet om en stoppad återbetalning kan aldrig skickas två gånger.
+      expect(skickat[0].idempotensnyckel).toBe(`aterbetalning-stoppad-${r!.id}`);
     },
   );
   it("Stripe avvisar för gott men ägarens mejl går inte iväg: raden blir misslyckad, och stoppas först när mejlet gått fram", async () => {
@@ -109,6 +111,7 @@ describe("aterbetala", () => {
     expect((await skickaAterbetalning(fungerandeMejl, a, kvar, BAS, true)).status).toBe("stoppad");
     expect(skickat).toHaveLength(1);
     expect(skickat[0].text).toContain("Vi försöker inte igen");
+    expect(skickat[0].idempotensnyckel).toBe(`aterbetalning-stoppad-${r!.id}`);
     expect(await t.lagring.misslyckadeAterbetalningar()).toEqual([]);
   });
   it("ett fel som kan lösa sig (inte avvisat för gott) lämnar raden misslyckad och mejlar att vi försöker igen", async () => {
@@ -116,6 +119,8 @@ describe("aterbetala", () => {
     const r = await aterbetala(t, a, { orsak: "nej", belopp: "resten" }, BAS);
     expect(r?.status).toBe("misslyckad");
     expect(skickat[0].text).toContain("Vi försöker igen i morgon");
+    // Ett fel som kan lösa sig mejlas högst en gång per dag.
+    expect(skickat[0].idempotensnyckel).toMatch(new RegExp(`^aterbetalning-fel-${r!.id}-\\d{4}-\\d{2}-\\d{2}$`));
   });
   it("ett nytt försök använder radens nyckel och en ny försöksnyckel", async () => {
     const { t, logg } = await med([rad({}), rad({ id: "r9", typ: "aterbetalning", belopp: 900, orsak: "nej", stripeId: null, status: "misslyckad" })]);
