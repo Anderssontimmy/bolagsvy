@@ -225,7 +225,25 @@ describe("betalning på (testläge)", () => {
     const token = await nyttArende([], { uppdragVersion: UPPDRAG_MED_KRAV_VERSION });
     const svar = await (await json(bekrafta, { token, skicka: true })).json();
     expect(svar.granskas).toBe(true);
-    return { g: svar.granskaLank.split("#")[1] as string, sid: svar.sidaLank.split("#")[1] as string };
+    return { token, g: svar.granskaLank.split("#")[1] as string, sid: svar.sidaLank.split("#")[1] as string };
+  }
+  /**
+   * Ett prissatt, betalt och skickat ärende. Betalningen går inte att simulera än, så den läggs in direkt i lagringen
+   * (med en betalningsrad så att en återbetalning har något att betala tillbaka).
+   */
+  async function betaltArende() {
+    const { token, g, sid } = await granskasMedBetalning();
+    expect((await json(granska, { token: g, handling: "pris", pris: "600" })).status).toBe(200);
+    const t = hamtaTjanster();
+    if (t.lage === "av") throw new Error("tjänsten är avstängd");
+    const a = await lagrat(token);
+    const nu = new Date().toISOString();
+    await t.lagring.uppdatera(a.id, { status: "skickad", betald: nu, skickad: nu, skickadDatum: idagSverige() });
+    await t.lagring.laggTillBetalning({
+      id: crypto.randomUUID(), arendeId: a.id, kortId: a.kortId, typ: "betalning", belopp: 600, orsak: null,
+      stripeId: `cs_test_${a.id}`, stripeBetalning: `pi_test_${a.id}`, status: "klar", skapad: nu, uppdaterad: nu,
+    });
+    return { t, a, g, sid };
   }
 
   it("granskas alltid när betalning är på, även utan GRANSKARE_EPOST", async () => {
@@ -254,6 +272,29 @@ describe("betalning på (testläge)", () => {
     const { g } = await granskasMedBetalning();
     expect((await json(granska, { token: g, handling: "pris", pris: "194" })).status).toBe(400);
     expect((await json(granska, { token: g, handling: "pris", pris: "5001" })).status).toBe(400);
+    expect((await json(granska, { token: g, handling: "pris", pris: "abc" })).status).toBe(400);
+  });
+  it.each([195, 5000])("priset %s kr godtas", async (pris) => {
+    const { g } = await granskasMedBetalning();
+    const vy = await (await json(granska, { token: g, handling: "pris", pris: String(pris) })).json();
+    expect(vy).toMatchObject({ status: "vantar_betalning", pris });
+  });
+  it("ett ärende med uppdraget med krav skickas aldrig gratis, inte ens när betalning slagits av", async () => {
+    const { g } = await granskasMedBetalning();
+    vi.unstubAllEnvs();
+    const svar = await json(granska, { token: g, handling: "godkann" });
+    expect(svar.status).toBe(409);
+    expect((await svar.json()).meddelande).toBe(
+      "Kunden har godkänt ett uppdrag med betalning. Ärendet kan inte skickas gratis – avvisa det eller vänta tills betalning är på igen.",
+    );
+    const avvisad = await (await json(granska, { token: g, handling: "avvisa", orsak: "Vi kan tyvärr inte ta ärendet." })).json();
+    expect(avvisad.status).toBe("avvisad");
+  });
+  it("Skicka till hyresvärden-meddelandet pekar på priset när betalning är på", async () => {
+    const { g } = await granskasMedBetalning();
+    expect((await (await json(granska, { token: g, handling: "godkann" })).json()).meddelande).toBe(
+      "Sätt ett pris och skicka betalningslänken i stället.",
+    );
   });
   it("med ett pris väntar ärendet på betalning, och länken visas i testläge", async () => {
     const { g, sid } = await granskasMedBetalning();
@@ -267,8 +308,45 @@ describe("betalning på (testläge)", () => {
   });
   it("krav, utfall och återbetalning kräver ett betalt ärende", async () => {
     const { g } = await granskasMedBetalning();
-    expect((await json(granska, { token: g, handling: "utfall", utfall: "nej" })).status).toBe(409);
-    expect((await json(granska, { token: g, handling: "allt_tillbaka" })).status).toBe(409);
-    expect((await json(granska, { token: g, handling: "utfall", utfall: "kanske" })).status).toBe(400);
+    const svar = async (body: Record<string, unknown>) => {
+      const r = await json(granska, { token: g, ...body });
+      return { status: r.status, meddelande: (await r.json()).meddelande };
+    };
+    expect(await svar({ handling: "krav", belopp: "100" })).toEqual({ status: 409, meddelande: "Inget krav väntar på granskning." });
+    expect(await svar({ handling: "utfall", utfall: "nej" })).toEqual({ status: 409, meddelande: "Ärendet är inte betalt än." });
+    expect(await svar({ handling: "utfall", utfall: "ja", belopp: "500" })).toEqual({ status: 409, meddelande: "Ärendet är inte betalt än." });
+    expect(await svar({ handling: "allt_tillbaka" })).toEqual({ status: 409, meddelande: "Ärendet är inte betalt än." });
+    expect((await svar({ handling: "utfall", utfall: "kanske" })).status).toBe(400);
+  });
+  it("ett krav som redan är skickat kan inte godkännas igen", async () => {
+    const { t, a, g } = await betaltArende();
+    await t.lagring.uppdatera(a.id, { kravStatus: "skickat", kravBelopp: 300, kravSkickad: idagSverige() });
+    const svar = await json(granska, { token: g, handling: "krav", belopp: "300" });
+    expect(svar.status).toBe(409);
+    expect((await svar.json()).meddelande).toBe("Kravet är redan skickat.");
+  });
+  it("utfallet Nej på ett betalt ärende betalar tillbaka hela priset", async () => {
+    const { g } = await betaltArende();
+    const vy = await (await json(granska, { token: g, handling: "utfall", utfall: "nej" })).json();
+    expect(vy).toMatchObject({ utfall: "nej" });
+    expect(vy.betalningar.find((b: { typ: string }) => b.typ === "aterbetalning")).toMatchObject({ belopp: 600, orsak: "nej", status: "klar" });
+  });
+  it("ett andra, identiskt klick på Betala tillbaka allt ger 409 och ingen andra återbetalning", async () => {
+    const { g } = await betaltArende();
+    const forsta = await (await json(granska, { token: g, handling: "allt_tillbaka" })).json();
+    expect(forsta.status).toBe("avbruten");
+    expect(forsta.betalningar.filter((b: { typ: string }) => b.typ === "aterbetalning")).toHaveLength(1);
+    const andra = await json(granska, { token: g, handling: "allt_tillbaka" });
+    expect(andra.status).toBe(409);
+    const vy = await (await json(granska, { token: g })).json();
+    expect(vy.betalningar.filter((b: { typ: string }) => b.typ === "aterbetalning")).toHaveLength(1);
+  });
+  it("kundens vy innehåller varken prisförslag eller betalningsrader", async () => {
+    const { sid } = await betaltArende();
+    const kund = await (await json(sida, { token: sid })).json();
+    expect(kund).toMatchObject({ betald: true, pris: 600 });
+    expect(kund).not.toHaveProperty("prisforslag");
+    expect(kund).not.toHaveProperty("betalningar");
+    expect(kund).not.toHaveProperty("manadshyra");
   });
 });

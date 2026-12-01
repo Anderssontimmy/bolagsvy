@@ -135,6 +135,11 @@ export const UPPDRAG_TEXT = `Jag ger ${brand.namn} i uppdrag att anmäla bristen
 
 /** Uppdraget när betalning är på: vi skickar också ett krav på hyresnedsättning. Utkast – se docs/JURIST-TODO.md. */
 export const UPPDRAG_MED_KRAV_VERSION = "2026-12-01-utkast-krav";
+/**
+ * Alla versioner av uppdraget med krav (betalning) slutar på "-krav". En ny utkastversion av texten räknas
+ * därför som samma slags uppdrag, och ärenden som sparats med en äldre version prissätts fortfarande.
+ */
+export const arUppdragMedKrav = (version: string) => version.endsWith("-krav");
 export const UPPDRAG_MED_KRAV_TEXT = `Jag ger ${brand.namn} i uppdrag att anmäla bristen i mitt namn, ta emot hyresvärdens svar, hålla mig uppdaterad och skicka ett krav på hyresnedsättning i mitt namn. Uppdraget börjar när jag har betalat priset jag får efter granskningen – inget skickas innan dess. ${brand.namn} förhandlar inte åt mig och företräder mig inte i hyresnämnden.`;
 
 export function valideraKundsvar(varde: unknown): { ok: true; text: string } | { ok: false; fel: string } {

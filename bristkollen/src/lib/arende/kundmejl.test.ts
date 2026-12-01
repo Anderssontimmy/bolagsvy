@@ -94,4 +94,10 @@ describe("granskning", () => {
       expect(m.text).toContain(del);
     }
   });
+  it("varnar granskaren för att vidarebefordra mejlet, före länken", () => {
+    const m = mejlGranskare(a, 0, "https://halvhyra.se/granska#abc");
+    const varning = "Vidarebefordra inte det här mejlet – länken ger full tillgång till ärendet.";
+    expect(m.text).toContain(varning);
+    expect(m.text.indexOf(varning)).toBeLessThan(m.text.indexOf("https://halvhyra.se/granska#abc"));
+  });
 });

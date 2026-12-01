@@ -7,7 +7,7 @@ import { avstangd, basAdress, fel, forManga, ipFran, lasJson, olasligt } from "@
 import { betalaLank, hantera } from "@/lib/arende/motor";
 import type { Handelse } from "@/lib/arende/status";
 import { hamtaTjanster, idagSverige, lasGranskaToken, type AktivaTjanster } from "@/lib/arende/tjanst";
-import { UPPDRAG_MED_KRAV_VERSION, valideraAvvisning, valideraBelopp } from "@/lib/arende/validering";
+import { arUppdragMedKrav, valideraAvvisning, valideraBelopp } from "@/lib/arende/validering";
 import { PRIS_MAX, PRIS_MIN, kravGranser, prisforslag } from "@/lib/betalning/pris";
 import { skapaBegransare } from "@/lib/vantelista/begransning";
 
@@ -29,10 +29,16 @@ export async function POST(request: Request) {
   let h: Handelse | null = null;
 
   if (handling === "godkann") {
-    // Ärenden där kunden godkände uppdraget med krav (betalning) prissätts. Äldre ärenden (gratisuppdraget)
-    // skickas gratis som tidigare – kunden har inte gått med på att betala.
-    if (t.betalning && a.uppdragVersion === UPPDRAG_MED_KRAV_VERSION) {
-      return fel("Sätt ett pris och skicka betalningslänken i stället.", 409);
+    // Ärenden där kunden godkände uppdraget med krav (betalning) prissätts och skickas aldrig gratis, inte ens om
+    // betalning stängts av efteråt. Äldre ärenden (gratisuppdraget) skickas gratis som tidigare – kunden har inte
+    // gått med på att betala.
+    if (arUppdragMedKrav(a.uppdragVersion)) {
+      return fel(
+        t.betalning
+          ? "Sätt ett pris och skicka betalningslänken i stället."
+          : "Kunden har godkänt ett uppdrag med betalning. Ärendet kan inte skickas gratis – avvisa det eller vänta tills betalning är på igen.",
+        409,
+      );
     }
     h = { typ: "godkand", nu: new Date().toISOString(), idag };
   } else if (handling === "avvisa") {
@@ -41,29 +47,33 @@ export async function POST(request: Request) {
     h = { typ: "avvisad", orsak: v.text };
   } else if (handling === "pris") {
     if (!t.betalning) return fel("Betalning är inte påslagen.", 409);
-    if (a.uppdragVersion !== UPPDRAG_MED_KRAV_VERSION) {
+    if (!arUppdragMedKrav(a.uppdragVersion)) {
       return fel("Kunden skickade in ärendet innan betalning fanns. Skicka det gratis i stället.", 409);
     }
     const v = valideraBelopp(body.pris, PRIS_MIN, PRIS_MAX, "Priset");
     if (!v.ok) return fel(v.fel, 400);
     h = { typ: "prisSatt", pris: v.belopp, idag };
   } else if (handling === "krav") {
+    if (a.kravStatus !== "vantar_granskning") {
+      return fel(a.kravStatus === "skickat" ? "Kravet är redan skickat." : "Inget krav väntar på granskning.", 409);
+    }
     const g = kravGranser(a);
     if (g.max < g.min) return fel("Perioden är för kort för ett krav. Markera utfallet i stället.", 409);
     const v = valideraBelopp(body.belopp, g.min, g.max, "Beloppet");
     if (!v.ok) return fel(v.fel, 400);
     h = { typ: "kravGodkant", belopp: v.belopp, idag };
   } else if (handling === "utfall") {
+    if (body.utfall !== "ja" && body.utfall !== "nej") return olasligt();
+    if (!a.betald) return fel("Ärendet är inte betalt än.", 409);
     if (body.utfall === "nej") {
       h = { typ: "utfallMarkerat", ja: false, belopp: null, idag };
-    } else if (body.utfall === "ja") {
+    } else {
       const v = valideraBelopp(body.belopp, 1, 1_000_000, "Beloppet");
       if (!v.ok) return fel(v.fel, 400);
       h = { typ: "utfallMarkerat", ja: true, belopp: v.belopp, idag };
-    } else {
-      return olasligt();
     }
   } else if (handling === "allt_tillbaka") {
+    if (!a.betald) return fel("Ärendet är inte betalt än.", 409);
     h = { typ: "allaPengarTillbaka" };
   } else if (handling !== "visa") {
     return olasligt();
@@ -102,7 +112,7 @@ async function vy(t: AktivaTjanster, kortId: string, bas: string) {
     brevtext: a.brevtext,
     foton: await Promise.all(foton.map(async (b) => ({ id: b.id, filnamn: b.filnamn, lank: await t.filer.lank(b.sokvag) }))),
     // Prissätts bara om betalning är på OCH kunden godkände uppdraget med krav.
-    betalningPa: t.betalning !== null && a.uppdragVersion === UPPDRAG_MED_KRAV_VERSION,
+    betalningPa: t.betalning !== null && arUppdragMedKrav(a.uppdragVersion),
     manadshyra: a.manadshyra,
     prisforslag: prisforslag(a),
     pris: a.pris,

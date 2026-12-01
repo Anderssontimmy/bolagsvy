@@ -146,7 +146,11 @@ async function skickaTillHyresvard(t: AktivaTjanster, a: Arende, atgard: Atgard)
   });
 }
 
-/** Ägaren får ärendet med foton och en länk till granskningssidan. Svar på mejlet går till kunden. */
+/**
+ * Ägaren får ärendet med foton och en länk till granskningssidan. Betalning av: svar på mejlet går till kunden.
+ * Betalning på: ingen svarsadress, så att ett svar eller en vidarebefordran aldrig når kunden med länken i
+ * (länken ger full tillgång till ärendet, inklusive pris och betalningar).
+ */
 async function mejlaGranskaren(t: AktivaTjanster, a: Arende, bas: string) {
   if (!t.granskareEpost || !t.epost) return; // testläge: länken visas på skärmen i stället
   const foton = (await t.lagring.bilagor(a.id)).filter((b) => b.kalla === "kund");
@@ -155,7 +159,7 @@ async function mejlaGranskaren(t: AktivaTjanster, a: Arende, bas: string) {
   await t.epost.skicka({
     fran: t.fran,
     till: [t.granskareEpost],
-    svarTill: [a.kundEpost],
+    ...(t.betalning ? {} : { svarTill: [a.kundEpost] }),
     amne: mejl.amne,
     text: mejl.text,
     bilagor,

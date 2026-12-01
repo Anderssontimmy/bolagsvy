@@ -142,6 +142,14 @@ describe("granskning av ägaren", () => {
     expect(skickat.some((m) => m.till.includes(a.hyresvardEpost))).toBe(false);
     expect(await t.lagring.meddelanden(a.id)).toEqual([]);
   });
+  it("med betalning på går svar på granskarmejlet inte till kunden (länken i mejlet ger full tillgång)", async () => {
+    const skickat: Mejl[] = [];
+    const t = testTjanster({ epost: falskEpost(skickat), granskareEpost: AGARE, betalning: testBetalning() });
+    const a = await medFoto(t);
+    await hantera(t, a, GRANSKNING, BAS);
+    expect(skickat[0]).toMatchObject({ till: [AGARE], idempotensnyckel: `granska-${a.id}` });
+    expect(skickat[0].svarTill).toBeUndefined();
+  });
   it("sparar inget om mejlet till granskaren misslyckas", async () => {
     const t = testTjanster({ epost: falskEpost([], (m) => m.till[0] === AGARE), granskareEpost: AGARE });
     const a = await medFoto(t);

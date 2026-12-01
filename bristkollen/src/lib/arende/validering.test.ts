@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { ANMALAN } from "./testdata";
 import {
+  arUppdragMedKrav,
   UPPDRAG_MED_KRAV_TEXT,
+  UPPDRAG_MED_KRAV_VERSION,
   UPPDRAG_TEXT,
+  UPPDRAG_VERSION,
   valideraAnmalan,
   valideraAtgardad,
   valideraAvvisning,
@@ -153,6 +156,13 @@ it("uppdraget med krav nämner kravet och att vi inte förhandlar", () => {
 it("uppdraget med krav säger att inget skickas före betalning", () => {
   expect(UPPDRAG_MED_KRAV_TEXT).toContain("Uppdraget börjar när jag har betalat priset jag får efter granskningen");
   expect(UPPDRAG_MED_KRAV_TEXT).toContain("inget skickas innan dess");
+});
+
+it("alla versioner av uppdraget med krav känns igen, och inga andra", () => {
+  expect(arUppdragMedKrav(UPPDRAG_MED_KRAV_VERSION)).toBe(true);
+  expect(arUppdragMedKrav("2027-02-01-utkast-krav")).toBe(true);
+  expect(arUppdragMedKrav(UPPDRAG_VERSION)).toBe(false);
+  expect(arUppdragMedKrav("")).toBe(false);
 });
 
 describe("valideraBelopp", () => {
