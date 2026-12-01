@@ -4741,6 +4741,8 @@ type Vy = {
   foton: { id: string; filnamn: string; lank: string }[];
   testlage: boolean;
   betalningPa: boolean;
+  /** Kunden godkände uppdraget med betalning. Kan aldrig skickas gratis. */
+  uppdragMedKrav: boolean;
   manadshyra: number | null;
   prisforslag: { pris: number; manad: Spann | null };
   pris: number | null;
@@ -4958,7 +4960,19 @@ export function GranskaSida() {
         </p>
       )}
 
-      {vantar && !vy.betalningPa && (
+      {vantar && !vy.betalningPa && vy.uppdragMedKrav && (
+        <div className="space-y-3 rounded-xl border-2 border-glod bg-glod-ljus p-5">
+          <p>
+            Kunden har godkänt ett uppdrag med betalning, men betalning är inte påslagen just nu. Ärendet kan inte
+            skickas gratis. Avvisa det, eller vänta tills betalning är på igen.
+          </p>
+          <button type="button" onClick={() => setVisaAvvisa((v) => !v)} disabled={arbetar !== ""} className={knappSekundar}>
+            Avvisa
+          </button>
+        </div>
+      )}
+
+      {vantar && !vy.betalningPa && !vy.uppdragMedKrav && (
         <div className="flex flex-col gap-3 sm:flex-row">
           <button
             type="button"
