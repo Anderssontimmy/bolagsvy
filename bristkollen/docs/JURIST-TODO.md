@@ -84,7 +84,7 @@ Fil: `src/content/sidor/villkor.mdx`.
 
 - [ ] Vem som driver tjänsten (enskild näringsverksamhet – namn och organisationsnummer?).
 - [ ] Ansvarsbegränsningen mot konsumentskyddande regler.
-- [ ] Texten om framtida betaltjänster (fas 3) och vad som krävs för distansavtal och ångerrätt då.
+- [ ] Texten om pris, garanti och ångerrätt i villkoren, och vad som krävs för distansavtal och ångerrätt. Se avsnitt 8.
 
 ## 5. Integritetspolicyn
 
@@ -151,6 +151,12 @@ Spec: `docs/superpowers/specs/2026-11-30-betalning-design.md`. Betalningen slås
       den formuleras om för kravet?
 - [ ] **Bristen finns kvar:** kravet gäller till dagen kravet togs fram, men skickas när ägaren har granskat (kan vara
       senare). Brevet förbehåller inte rätten till nedsättning för tiden efter det. Behövs ett sådant förbehåll?
+- [ ] **Åtgärdat samma dag:** ägaren avgör om pengarna betalas tillbaka (ingen automatisk återbetalning). Räcker
+      villkorstexten, och stämmer "pengarna tillbaka om hyresvärden inte går med på sänkt hyra" på /anmal och Om-sidan
+      med det?
+- [ ] **Stripe-uppgifter:** vi skickar kundens e-post och ärendenummer till Stripe. Stripe-avtalet för svenska säljare är
+      normalt med Stripes irländska bolag – stämmer integritetstexten?
+- [ ] **Artikel 6.1 c GDPR** (bokföringsreglerna) i integritetspolicyn – rätt hänvisning?
 
 ## Öppna frågor
 

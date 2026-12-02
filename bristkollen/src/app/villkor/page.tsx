@@ -12,15 +12,18 @@ export const metadata: Metadata = {
   alternates: { canonical: "/villkor" },
 };
 
-/** Säljarens namn och adress visas bara när betalning är på (läses vid varje visning). */
+/**
+ * Säljarens namn och adress visas bara när betalning är på (läses vid varje visning).
+ * Samma klasser som rubriker och stycken i MDX-sidorna (src/mdx-components.tsx).
+ */
 async function Saljaruppgifter() {
   await connection();
   const s = saljare();
   if (!s) return null;
   return (
     <>
-      <h2>Säljare</h2>
-      <p>
+      <h2 className="mt-12 mb-3 text-2xl font-semibold sm:text-[1.75rem]">Säljare</h2>
+      <p className="my-4">
         {s.namn}, {s.adress}. E-post: {brand.kontaktEpost}.
       </p>
     </>

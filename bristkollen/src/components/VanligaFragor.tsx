@@ -80,7 +80,7 @@ const fragor: { fraga: string; svar: ReactNode }[] = [
     ),
   },
   {
-    fraga: "Är det här juridisk rådgivning? Driver ni mitt ärende?",
+    fraga: "Är det här juridisk rådgivning?",
     svar: (
       <p>
         Nej. Vi ger allmän information och verktyg, och kan skicka en skriftlig anmälan i ditt namn när du ber oss om

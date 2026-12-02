@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { Kalkylator } from "@/components/Kalkylator";
 import { SidHero } from "@/components/SidHero";
 import { utskickLage } from "@/lib/arende/tjanst";
@@ -13,7 +14,9 @@ export const metadata: Metadata = {
   alternates: { canonical: "/kalkylator" },
 };
 
-export default function KalkylatorSida() {
+export default async function KalkylatorSida() {
+  // Läget (inställningar och hemligheter) finns först vid körning, så sidan byggs inte i förväg.
+  await connection();
   return (
     <>
       <SidHero
