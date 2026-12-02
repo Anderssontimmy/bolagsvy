@@ -6178,6 +6178,15 @@ Uppdatera `project_bristkollen.md` och raden i `MEMORY.md`: betalningen byggd oc
 
 Först måste detta vara klart: juristens svar på sektion 8 i `docs/JURIST-TODO.md`; platshållaren "[namn på den som driver tjänsten …]" överst i `src/content/sidor/villkor.mdx` (och i integritetspolicyn) ersatt med ägarens val; "AB" borttaget ur Stripe-kontots namn; datumen `uppdaterad` på villkors- och integritetssidan satta till lanseringsdagen.
 
+Kontroller före påslagning (från slutgranskningen 2026-12-02):
+- **Check-villkorens namn i riktiga databasen.** Migreringen förutsätter `halvhyra_arende_status_check` och `halvhyra_meddelande_typ_check`. Kör `select conname, pg_get_constraintdef(oid) from pg_constraint where conrelid in ('public.halvhyra_arende'::regclass, 'public.halvhyra_meddelande'::regclass) and contype = 'c'` och kontrollera att de gamla villkoren är borta och de nya finns. Annars misslyckas pris och krav med 23514.
+- **Delat Stripe-konto.** MarkPortfolios webhook (`C:\Users\Ander\markportfolio\apps\web\src\app\api\stripe\webhook\route.ts`) tolkar `client_reference_id` som ett användar-id och hoppar bara över Halvhyras sessioner för att `session.customer` är tomt. Sätt aldrig `customer_creation=always` för Halvhyra, och lägg helst till en kontroll av `metadata` i MarkPortfolio (eget repo, eget ja) innan betalningen slås på.
+- **Testnycklar → live.** Avsluta eller betala tillbaka alla ärenden som betalats med testnycklar innan live-nycklarna läggs in, annars försöker garantin senare göra en live-återbetalning av en testbetalning.
+- **Direkt efter live-webhooken:** gör en riktig live-betalning och betala tillbaka den, för att se att webhook-hemligheten stämmer (en felaktig hemlighet ger betalningar utan rad i databasen, som nattjobbet inte ser).
+- **Stäng aldrig av betalningen** om något ärende har stått i `vantar_betalning` under det senaste dygnet – öppna Stripe-sessioner kan fortfarande betalas, och webhooken svarar då 404.
+
+Efter driftsättningen med betalningen avstängd: titta på Workerns CPU-tid i Cloudflares observability (startsidan, kalkylatorn och villkoren renderas nu vid varje besök). Känd liten följd: äldre gratisärenden utan månadshyra visar räknelänken i stället för en uppskattning när kunden markerar bristen som åtgärdad, och ett formulär som legat öppet sedan före driftsättningen får felet "Skriv din månadshyra" (sidan behöver laddas om).
+
 1. Ägaren lämnar `SALJARE_NAMN` och `SALJARE_ADRESS` och kopierar Stripes **testnycklar** (sk_test…).
 2. Skapa webhook-endpointen med testnyckeln via `POST https://api.stripe.com/v1/webhook_endpoints` (`url=https://halvhyra.se/api/stripe`, `enabled_events[]=checkout.session.completed`, `enabled_events[]=checkout.session.async_payment_succeeded`, `enabled_events[]=refund.failed`, `enabled_events[]=refund.updated`, `api_version=2026-05-27.dahlia`). Spara `secret` som `STRIPE_WEBHOOK_SECRET`.
 3. Lägg in hemligheterna med `wrangler secret bulk` från en JSON-fil i scratchpad (raderas efteråt). Skriv aldrig ut dem.
