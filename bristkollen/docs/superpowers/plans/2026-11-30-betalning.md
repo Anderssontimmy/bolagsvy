@@ -6176,6 +6176,8 @@ Uppdatera `project_bristkollen.md` och raden i `MEMORY.md`: betalningen byggd oc
 
 ### När ägaren vill slå på betalningen (senare, eget ja)
 
+Först måste detta vara klart: juristens svar på sektion 8 i `docs/JURIST-TODO.md`; platshållaren "[namn på den som driver tjänsten …]" överst i `src/content/sidor/villkor.mdx` (och i integritetspolicyn) ersatt med ägarens val; "AB" borttaget ur Stripe-kontots namn; datumen `uppdaterad` på villkors- och integritetssidan satta till lanseringsdagen.
+
 1. Ägaren lämnar `SALJARE_NAMN` och `SALJARE_ADRESS` och kopierar Stripes **testnycklar** (sk_test…).
 2. Skapa webhook-endpointen med testnyckeln via `POST https://api.stripe.com/v1/webhook_endpoints` (`url=https://halvhyra.se/api/stripe`, `enabled_events[]=checkout.session.completed`, `enabled_events[]=checkout.session.async_payment_succeeded`, `enabled_events[]=refund.failed`, `enabled_events[]=refund.updated`, `api_version=2026-05-27.dahlia`). Spara `secret` som `STRIPE_WEBHOOK_SECRET`.
 3. Lägg in hemligheterna med `wrangler secret bulk` från en JSON-fil i scratchpad (raderas efteråt). Skriv aldrig ut dem.
