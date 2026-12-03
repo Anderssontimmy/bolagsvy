@@ -34,45 +34,49 @@ export function utskickLage(env: Env = process.env): UtskickLage {
   return env.NODE_ENV === "production" ? "av" : "test";
 }
 
-/** Satt när betalning är på. */
-export type Betalning = { stripe: StripeKlient; webhookHemlighet: string; saljare: Saljare };
+/** Satt när betalning är på. Säljaren är null när namn eller adress inte är ifyllda (då visas de inte). */
+export type Betalning = { stripe: StripeKlient; webhookHemlighet: string; saljare: Saljare | null };
 
 const TESTSALJARE: Saljare = { namn: "Testsäljare", adress: "Testgatan 1, 123 45 Teststad" };
 
-const BETALNINGSVARIABLER = ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "SALJARE_NAMN", "SALJARE_ADRESS", "GRANSKARE_EPOST"] as const;
+const BETALNINGSVARIABLER = ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "GRANSKARE_EPOST"] as const;
 
 let halvInstallningVarnad = false;
 
 /**
- * Säljarens namn och adress när betalning är på, annars null.
- * Skarpt läge kräver även GRANSKARE_EPOST: ägaren sätter priset och granskar kravet, så utan granskare går det inte.
- * Tomma och blanka värden räknas som saknade.
+ * Betalning är på: skarpt läge med Stripe-nycklar och granskare, eller testläge med HALVHYRA_TESTBETALNING=ja.
+ * Skarpt läge kräver GRANSKARE_EPOST: ägaren sätter priset och granskar kravet, så utan granskare går det inte.
+ * Säljarens namn och adress krävs inte (ägarens val 2026-12-03). Tomma och blanka värden räknas som saknade.
  */
-export function saljare(env: Env = process.env): Saljare | null {
+export function betalningPa(env: Env = process.env): boolean {
   const lage = utskickLage(env);
-  if (lage === "test") return env.HALVHYRA_TESTBETALNING === "ja" ? TESTSALJARE : null;
-  if (lage !== "skarp") return null;
+  if (lage === "test") return env.HALVHYRA_TESTBETALNING === "ja";
+  if (lage !== "skarp") return false;
   const saknas = BETALNINGSVARIABLER.filter((namn) => !env[namn]?.trim());
-  if (saknas.length === 0) return { namn: (env.SALJARE_NAMN as string).trim(), adress: (env.SALJARE_ADRESS as string).trim() };
+  if (saknas.length === 0) return true;
   // Någon har börjat slå på betalning men inte blivit klar. Säg det en gång per process, med bara namnen, aldrig värdena.
   if (!halvInstallningVarnad && (env.STRIPE_SECRET_KEY?.trim() || env.STRIPE_WEBHOOK_SECRET?.trim())) {
     halvInstallningVarnad = true;
     console.warn(`Betalning är avstängd – saknas: ${saknas.join(", ")}`);
   }
-  return null;
+  return false;
 }
 
-/** Betalning är på: skarpt läge med Stripe-nycklar, säljaruppgifter och granskare, eller testläge med HALVHYRA_TESTBETALNING=ja. */
-export function betalningPa(env: Env = process.env): boolean {
-  return saljare(env) !== null;
+/** Säljarens namn och adress när betalning är på och båda är ifyllda, annars null. */
+export function saljare(env: Env = process.env): Saljare | null {
+  if (!betalningPa(env)) return null;
+  if (utskickLage(env) === "test") return TESTSALJARE;
+  const namn = env.SALJARE_NAMN?.trim();
+  const adress = env.SALJARE_ADRESS?.trim();
+  return namn && adress ? { namn, adress } : null;
 }
 
 // Ligger på globalThis så att låtsas-Stripe minns sina återbetalningar mellan förfrågningar, som minnet i lagring.ts.
 const globalt = globalThis as unknown as { __falskStripe?: StripeKlient };
 
 function hamtaBetalning(env: Env, lage: "skarp" | "test"): Betalning | null {
+  if (!betalningPa(env)) return null;
   const s = saljare(env);
-  if (!s) return null;
   if (lage === "test") return { stripe: (globalt.__falskStripe ??= falskStripe()), webhookHemlighet: "whsec_test", saljare: s };
   return {
     stripe: stripeKlient((env.STRIPE_SECRET_KEY as string).trim()),

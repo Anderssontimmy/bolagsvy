@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 export default function Integritet() {
   return (
-    <Textsida titel="Integritetspolicy" uppdaterad="2026-11-30">
+    <Textsida titel="Integritetspolicy" uppdaterad="2026-12-03">
       <Innehall />
     </Textsida>
   );

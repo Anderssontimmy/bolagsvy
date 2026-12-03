@@ -32,7 +32,7 @@ async function Saljaruppgifter() {
 
 export default function Villkor() {
   return (
-    <Textsida titel="Villkor" uppdaterad="2026-11-30">
+    <Textsida titel="Villkor" uppdaterad="2026-12-03">
       <Innehall />
       <Suspense fallback={null}>
         <Saljaruppgifter />

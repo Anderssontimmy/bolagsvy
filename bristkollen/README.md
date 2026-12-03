@@ -105,8 +105,9 @@ egenskaperna i Plausible: lägg till dem under *Site settings → Custom propert
 
 ### Betalning med garanti
 
-Betalning är på när `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `SALJARE_NAMN`, `SALJARE_ADRESS` och
-`GRANSKARE_EPOST` är satta (skarpt läge). Annars är tjänsten gratis som tidigare. Spec:
+Betalning är på när `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` och `GRANSKARE_EPOST` är satta (skarpt läge).
+Annars är tjänsten gratis som tidigare. `SALJARE_NAMN` och `SALJARE_ADRESS` är frivilliga: när båda är satta visas de
+på villkors- och betalningssidan och i kvittot. Spec:
 `docs/superpowers/specs/2026-11-30-betalning-design.md`.
 
 - Ägaren sätter priset på /granska och kunden betalar på /betala via Stripe Checkout.

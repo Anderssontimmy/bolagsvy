@@ -13,7 +13,7 @@ type Vy = {
   manad: { min: number; max: number } | null;
   hyresvardNamn: string;
   betalaSenast: string | null;
-  saljare: { namn: string; adress: string };
+  saljare: { namn: string; adress: string } | null;
   testlage: boolean;
 };
 
@@ -259,9 +259,11 @@ export function BetalaSida() {
           hyresvärden går med på kravet.
         </p>
 
-        <h3 className="mt-6 text-lg font-semibold">Säljare</h3>
+        <h3 className="mt-6 text-lg font-semibold">{vy.saljare ? "Säljare" : "Betalningen"}</h3>
         <p className="mt-2">
-          {vy.saljare.namn}, {vy.saljare.adress}. På ditt kontoutdrag syns betalningen med säljarens namn och ordet HALVHYRA.
+          {vy.saljare
+            ? `${vy.saljare.namn}, ${vy.saljare.adress}. På ditt kontoutdrag syns betalningen med säljarens namn och ordet HALVHYRA.`
+            : "På ditt kontoutdrag syns betalningen med ordet HALVHYRA."}{" "}
           Betalningen sköts av Stripe – vi ser aldrig dina kortuppgifter.
         </p>
       </section>
