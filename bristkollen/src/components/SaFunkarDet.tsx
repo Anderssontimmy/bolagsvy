@@ -2,6 +2,7 @@ import Image, { type StaticImageData } from "next/image";
 import stegAnmal from "@/assets/steg-anmal.jpg";
 import stegDokumentera from "@/assets/steg-dokumentera.jpg";
 import stegKrav from "@/assets/steg-krav.jpg";
+import stegSkickad from "@/assets/steg-skickad.jpg";
 
 const STEG_SJALV: { rubrik: string; text: string; bild: StaticImageData }[] = [
   {
@@ -30,7 +31,7 @@ const STEG_TJANST: typeof STEG_SJALV = [
   {
     rubrik: "Vi anmäler åt dig",
     text: "Vi skickar en skriftlig anmälan till hyresvärden i ditt namn och blir kontaktperson. Du får en kopia.",
-    bild: stegAnmal,
+    bild: stegSkickad,
   },
   {
     rubrik: "Vi håller dig uppdaterad",
