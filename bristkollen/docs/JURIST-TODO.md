@@ -13,8 +13,9 @@ Fil: `src/data/procentsatser.ts`. Visas i kalkylatorn och på `/kalkylator`.
 | Störande granne | 10–40 % | Samma |
 | Buller, damm och obehag under renovering | 10–20 % | fastigheter.se |
 | Kök eller badrum går inte att använda | 35–45 % | fastigheter.se anger cirka 40 %. Spannet är ett utkast |
-| Kyla, 18–20 °C | 0–5 % | Utkast. Enligt Hyresgästföreningen kan hyresgästen under 20 °C kräva att hyresvärden utreder och mäter |
-| Kyla, under 18 °C | 5–25 % | Utkast. Folkhälsomyndighetens lägsta riktvärde är 18 °C. Ett enskilt Lawline-svar nämner 25 % vid 15 °C, men det är ingen norm |
+| Kyla, 18–20 °C | 0–10 % | Hem & Hyras tabell från 2019: "20–18 grader: <10 procent" |
+| Kyla, 16–18 °C | 0–50 % | Samma tabell: "17–16 grader: <50 procent" |
+| Kyla, under 16 °C | 0–100 % | Samma tabell: "<16 grader: <100 procent" |
 | Trasig hiss | 0–5 % | Hyresgästföreningens referenstabell, enligt Hem & Hyra, anger 5 %. Spannet från 0 % är vårt utkast |
 | Trasig tvättstuga | 5–10 % | Samma tabell ("tvättstuga och torkmöjligheter") |
 | Mögel | 10–35 % | Samma tabell |
@@ -24,16 +25,20 @@ Hiss, tvättstuga, mögel och vattenskada lades till 2026-11-25 på ägarens beg
 värde visar vi ett spann från 0 %, eftersom vi aldrig visar exakta belopp. Vid vattenskada frågar kalkylatorn efter
 lägenhetens yta och den yta som inte går att använda, och räknar procent × obrukbar yta ÷ total yta.
 
-**Kyla skiljer sig från källan.** Samma referenstabell anger 18–20 °C: 0–10 %, 16–17 °C: 30–50 % och under 16 °C:
-100 %. Ägaren valde 2026-11-25 att behålla de försiktigare värdena ovan tills juristen har tagit ställning.
+**Kyla bytt 2026-12-03.** Fram till dess visade vi 18–20 °C: 0–5 % och under 18 °C: 5–25 %. Ägaren bad 2026-12-03 om
+värdena från Hem & Hyras tabell från 2019 (https://www.hemhyra.se/nyheter/sa-mycket-kan-din-hyra-sankas-vid-fel-i-lagenheten/,
+publicerad 24 januari 2019, uppdaterad 12 november 2019). Tabellen anger bara en övre gräns, så spannen börjar på 0 %.
+Enligt fotnoten bygger siffrorna på Sabos nyckeltal, vägledande domar eller beslut och uppskattningar från
+Hyresgästföreningens jurister. Den äldre referenstabellen (Hem & Hyra, "Så mycket kan din hyra sänkas") anger 16–17 °C:
+30–50 % och under 16 °C: 100 %.
 
 - [ ] Är spannen rimliga som riktmärken? Får vi visa dem på det här sättet?
 - [ ] Är det rimligt att låta spannet börja på 0 % när källan bara anger ett värde (hiss, vattenskada)?
 - [ ] Vattenskada: är det rätt att bara räkna yta som inte går att använda alls? Fukt och lukt utan obrukbar yta ger
       i dag inget belopp.
-- [ ] Kyla: ska vi gå över till referenstabellens högre värden?
-- [ ] Gränser för kyla: under 18,0 °C ger "under 18". 18,0 till och med 19,9 °C ger "18–20". **20,0 °C eller mer räknas
-      inte som kallt.** Är det rätt att 20,0 °C inte ger något?
+- [ ] Kyla: är det rimligt att visa 0–100 % under 16 °C? Prisförslaget för kyla bygger på mitten av spannet.
+- [ ] Gränser för kyla: under 16,0 °C ger "under 16". 16,0 till och med 17,9 °C ger "16–18". 18,0 till och med 19,9 °C
+      ger "18–20". **20,0 °C eller mer räknas inte som kallt.** Är det rätt att 20,0 °C inte ger något?
 - [ ] Är det rätt att räkna buller och damm under ett stambyte som "renovering"?
 
 ## 2. Kalkylatorn
@@ -63,7 +68,7 @@ information, inte juridisk rådgivning", ett datum för "senast granskad" och en
 på de nio fakta i uppdraget och på procenttabellen.
 
 - [ ] **Kallt i lägenheten – har du rätt till sänkt hyra?** Riktvärdena 18 och 20 °C och räkneexemplet
-      (9 000 kr, 16 °C, 30 dagar → 450–2 250 kr). Rådet att mäta i flera rum och vid olika tider.
+      (9 000 kr, 16 °C, 30 dagar → 0–4 500 kr). Rådet att mäta i flera rum och vid olika tider.
 - [ ] **Hyresreduktion vid stambyte och renovering.** Den enkla förklaringen av *sedvanligt underhåll* ("underhåll som
       är vanligt och som du kan räkna med när du bor i ett hus"). Återgivningen av 12 kap. 16 § tredje stycket JB och
       NJA 2002 s. 378. Rådet att skriva till hyresvärden även när hyresvärden vet om renoveringen.

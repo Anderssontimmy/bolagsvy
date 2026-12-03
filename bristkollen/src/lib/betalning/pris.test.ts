@@ -8,8 +8,8 @@ describe("prisforslag", () => {
       pris: 900,
       manad: { min: 800, max: 2800 },
     });
-    // Kyla under 18 °C, 5–25 %, hyra 8 333: 8 333 × 15 % × 0,5 = 624,975 → 620.
-    expect(prisforslag({ brist: "kyla", temperatur: 16.5, manadshyra: 8333 }).pris).toBe(620);
+    // Kyla 16–18 °C, 0–50 %, hyra 8 333: 8 333 × 25 % × 0,5 = 1 041,625 → 1 040.
+    expect(prisforslag({ brist: "kyla", temperatur: 16.5, manadshyra: 8333 }).pris).toBe(1040);
   });
   it("är lägst 195 kr och högst 5 000 kr", () => {
     expect(prisforslag({ brist: "hiss", temperatur: null, manadshyra: 8000 }).pris).toBe(PRIS_MIN);

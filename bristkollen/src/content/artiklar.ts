@@ -21,9 +21,9 @@ export const ARTIKLAR: Artikel[] = [
     titel: "Kallt i lägenheten – har du rätt till sänkt hyra?",
     beskrivning:
       "När är det för kallt inomhus, hur mycket kan hyran sänkas och vad ska du göra? Riktvärden, räkneexempel och steg för steg.",
-    senastGranskad: "2026-11-25",
+    senastGranskad: "2026-12-03",
     juristGranskad: false,
-    kallor: [KALLOR.jb12, KALLOR.hgfKallt, KALLOR.hgfHyresreduktion, KALLOR.lawlineKallt],
+    kallor: [KALLOR.jb12, KALLOR.hgfKallt, KALLOR.hemHyra2019, KALLOR.hgfHyresreduktion, KALLOR.lawlineKallt],
   },
   {
     slug: "stambyte-och-renovering",

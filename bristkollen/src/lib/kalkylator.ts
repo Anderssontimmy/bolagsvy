@@ -115,7 +115,9 @@ export function raknaUt(in_: KalkylIndata, tabell: Tabell = PROCENTSATSER): Kalk
 
 export function valjRad(brist: BristId, temperatur: number | null): RadId {
   if (brist !== "kyla") return brist;
-  return temperatur !== null && temperatur < KYLA_GRANS.lagstaRiktvarde ? "kyla_under_18" : "kyla_18_20";
+  if (temperatur !== null && temperatur < KYLA_GRANS.mycketKallt) return "kyla_under_16";
+  if (temperatur !== null && temperatur < KYLA_GRANS.lagstaRiktvarde) return "kyla_16_18";
+  return "kyla_18_20";
 }
 
 function validera(in_: KalkylIndata, tabell: Tabell): Partial<Record<Falt, string>> {

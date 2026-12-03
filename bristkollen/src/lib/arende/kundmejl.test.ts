@@ -52,9 +52,9 @@ describe("uppskattning", () => {
     atgardad: "2026-12-31",
     manadshyra: 9000,
   });
-  it("räknar som kalkylatorn: 9 000 kr × 5–25 % × 30 dagar ÷ 30", () => {
+  it("räknar som kalkylatorn: 9 000 kr × 0–50 % × 30 dagar ÷ 30", () => {
     expect(uppskattningText(avslutat, "2027-01-02")).toBe(
-      `Uppskattning – ingen garanti: hyran kan sänkas med ungefär ${kronorSpann({ min: 450, max: 2250 })} för 30 dagar (5–25 % av månadshyran).`,
+      `Uppskattning – ingen garanti: hyran kan sänkas med ungefär ${kronorSpann({ min: 0, max: 4500 })} för 30 dagar (0–50 % av månadshyran).`,
     );
   });
   it("ger null utan månadshyra eller när kalkylatorn inte kan räkna", () => {

@@ -25,7 +25,8 @@ export type ProcentRad = {
 };
 
 const HEM_HYRA = "https://www.hemhyra.se/nyheter/sa-mycket-kan-din-hyra-sankas/";
-const FASTIGHETER = "https://fastigheter.se/artiklar/renovering-hyresratt-regler-guide";
+const HEM_HYRA_2019 = "https://www.hemhyra.se/nyheter/sa-mycket-kan-din-hyra-sankas-vid-fel-i-lagenheten/";
+const FASTIGHETER ="https://fastigheter.se/artiklar/renovering-hyresratt-regler-guide";
 
 export const PROCENTSATSER = {
   buller: {
@@ -56,21 +57,27 @@ export const PROCENTSATSER = {
     kallaUrl: FASTIGHETER,
     status: UTKAST,
   },
+  // Kyla bytt 2026-12-03 på ägarens begäran till Hem & Hyras tabell från 2019. Tabellen anger bara
+  // en övre gräns ("under 10 procent"), så spannet börjar på 0 %.
   kyla_18_20: {
     namn: "Kyla, 18–20 °C",
-    procent: { min: 0, max: 5 },
-    kalla:
-      "Utkast. Enligt Hyresgästföreningen kan hyresgästen under 20 °C kräva att hyresvärden utreder och mäter",
-    kallaUrl:
-      "https://via.tt.se/pressmeddelande/4600875/kallt-i-lagenheten-det-har-kan-du-krava-av-din-hyresvard?lang=sv",
+    procent: { min: 0, max: 10 },
+    kalla: "Hem & Hyras tabell från 2019 anger under 10 % vid 18–20 grader",
+    kallaUrl: HEM_HYRA_2019,
     status: UTKAST,
   },
-  kyla_under_18: {
-    namn: "Kyla, under 18 °C",
-    procent: { min: 5, max: 25 },
-    kalla:
-      "Utkast. Folkhälsomyndighetens lägsta riktvärde är 18 °C. Ett enskilt svar på Lawline nämner 25 % vid 15 °C, men det är ingen norm",
-    kallaUrl: "https://lawline.se/answers/kallt-i-lagenheten",
+  kyla_16_18: {
+    namn: "Kyla, 16–18 °C",
+    procent: { min: 0, max: 50 },
+    kalla: "Hem & Hyras tabell från 2019 anger under 50 % vid 16–17 grader",
+    kallaUrl: HEM_HYRA_2019,
+    status: UTKAST,
+  },
+  kyla_under_16: {
+    namn: "Kyla, under 16 °C",
+    procent: { min: 0, max: 100 },
+    kalla: "Hem & Hyras tabell från 2019 anger under 100 % under 16 grader",
+    kallaUrl: HEM_HYRA_2019,
     status: UTKAST,
   },
   // Tillagda 2026-11-25 på ägarens begäran, från samma referenstabell. När källan bara anger
@@ -110,11 +117,11 @@ export const PROCENTSATSER = {
 export type RadId = keyof typeof PROCENTSATSER;
 
 /**
- * Temperaturgränser för kyla (°C). Under 18 → kyla_under_18.
+ * Temperaturgränser för kyla (°C). Under 16 → kyla_under_16. 16 till (men inte med) 18 → kyla_16_18.
  * 18 till (men inte med) 20 → kyla_18_20. 20 eller mer räknas inte som kallt.
- * Gränsen vid exakt 20,0 °C är ett antagande – se docs/JURIST-TODO.md.
+ * Gränserna vid exakt 16,0, 18,0 och 20,0 °C är antaganden – se docs/JURIST-TODO.md.
  */
-export const KYLA_GRANS = { lagstaRiktvarde: 18, varmGrans: 20 } as const;
+export const KYLA_GRANS = { mycketKallt: 16, lagstaRiktvarde: 18, varmGrans: 20 } as const;
 
 /** Bristtyperna man väljer mellan i kalkylatorn och på väntelistan. */
 export const BRISTTYPER = [

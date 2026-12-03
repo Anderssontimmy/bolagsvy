@@ -262,8 +262,8 @@ describe("betalning på (testläge)", () => {
     const { g } = await granskasMedBetalning();
     const vy = await (await json(granska, { token: g })).json();
     expect(vy).toMatchObject({ status: "vantar_granskning", betalningPa: true, uppdragMedKrav: true, manadshyra: 8000 });
-    // Kyla 16,5 °C (5–25 %), hyra 8 000: 8 000 × 15 % × 0,5 = 600.
-    expect(vy.prisforslag).toEqual({ pris: 600, manad: { min: 400, max: 2000 } });
+    // Kyla 16,5 °C (0–50 %), hyra 8 000: 8 000 × 25 % × 0,5 = 1 000.
+    expect(vy.prisforslag).toEqual({ pris: 1000, manad: { min: 0, max: 4000 } });
   });
   it("Skicka till hyresvärden går inte när betalning är på", async () => {
     const { g } = await granskasMedBetalning();

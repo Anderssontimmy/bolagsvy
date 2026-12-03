@@ -21,16 +21,22 @@ function indata(andringar: Partial<KalkylIndata> = {}): KalkylIndata {
 }
 
 describe("raknaUt – uppskattning", () => {
-  it("räknar månadshyra × procent × dagar ÷ 30 för kyla under 18 °C", () => {
+  it("räknar månadshyra × procent × dagar ÷ 30 för kyla 16–18 °C", () => {
     const r = raknaUt(indata());
     expect(r.typ).toBe("uppskattning");
     if (r.typ !== "uppskattning") return;
-    expect(r.radId).toBe("kyla_under_18");
+    expect(r.radId).toBe("kyla_16_18");
     expect(r.dagar).toBe(15);
-    // 9000 × 5 % × 15 / 30 = 225 → avrundas nedåt till 220
-    // 9000 × 25 % × 15 / 30 = 1125 → avrundas uppåt till 1130
-    expect(r.belopp).toEqual({ min: 220, max: 1130 });
+    // 9000 × 0–50 % × 15 / 30
+    expect(r.belopp).toEqual({ min: 0, max: 2250 });
     expect(r.pagaende).toBe(false);
+  });
+
+  it("avrundar lägsta beloppet nedåt och högsta uppåt till tiotal", () => {
+    // Buller 10–35 %, 9 000 kr, 1 dag: 30 → 30 och 105 → 110.
+    const r = raknaUt(indata({ brist: "buller", temperatur: null, atgardDatum: "2026-11-02" }));
+    if (r.typ !== "uppskattning") throw new Error(r.typ);
+    expect(r.belopp).toEqual({ min: 30, max: 110 });
   });
 
   it("ger exakt formelns värden när ingen avrundning behövs", () => {
@@ -48,7 +54,7 @@ describe("raknaUt – uppskattning", () => {
     expect(r.dagar).toBe(24);
     expect(r.till).toBe(IDAG);
     expect(r.pagaende).toBe(true);
-    expect(r.belopp).toEqual({ min: 360, max: 1800 });
+    expect(r.belopp).toEqual({ min: 0, max: 3600 });
   });
 
   it("räknar aldrig dagar före anmälan", () => {
@@ -58,21 +64,33 @@ describe("raknaUt – uppskattning", () => {
     expect(r.fran).toBe("2026-11-20");
   });
 
-  it("använder 0–5 % mellan 18 och 20 °C", () => {
+  it("använder 0–10 % mellan 18 och 20 °C", () => {
     const r = raknaUt(
       indata({ temperatur: 19, anmalanDatum: "2026-10-26", atgardad: false, atgardDatum: "" }),
     );
     if (r.typ !== "uppskattning") throw new Error(r.typ);
     expect(r.radId).toBe("kyla_18_20");
     expect(r.dagar).toBe(30);
-    expect(r.belopp).toEqual({ min: 0, max: 450 });
+    expect(r.belopp).toEqual({ min: 0, max: 900 });
   });
 
-  it("räknar exakt 18 °C som 18–20 och 17,9 °C som under 18", () => {
-    const arton = raknaUt(indata({ temperatur: 18 }));
-    const under = raknaUt(indata({ temperatur: 17.9 }));
-    expect(arton.typ === "uppskattning" && arton.radId).toBe("kyla_18_20");
-    expect(under.typ === "uppskattning" && under.radId).toBe("kyla_under_18");
+  it("använder 0–100 % under 16 °C", () => {
+    const r = raknaUt(
+      indata({ temperatur: 15, anmalanDatum: "2026-10-26", atgardad: false, atgardDatum: "" }),
+    );
+    if (r.typ !== "uppskattning") throw new Error(r.typ);
+    expect(r.radId).toBe("kyla_under_16");
+    expect(r.belopp).toEqual({ min: 0, max: 9000 });
+  });
+
+  it.each([
+    [18, "kyla_18_20"],
+    [17.9, "kyla_16_18"],
+    [16, "kyla_16_18"],
+    [15.9, "kyla_under_16"],
+  ])("räknar %s °C som %s", (temperatur, radId) => {
+    const r = raknaUt(indata({ temperatur }));
+    expect(r.typ === "uppskattning" && r.radId).toBe(radId);
   });
 
   it("ger 0 dagar och 0 kr när bristen åtgärdades samma dag", () => {
@@ -94,8 +112,8 @@ describe("raknaUt – inte anmält skriftligt", () => {
     const r = raknaUt(indata({ anmaldSkriftligt: false, anmalanDatum: "", atgardad: null, atgardDatum: "" }));
     expect(r.typ).toBe("ej_anmald");
     if (r.typ !== "ej_anmald") return;
-    // 9000 × 5 % / 30 = 15 kr och 9000 × 25 % / 30 = 75 kr per dag
-    expect(r.perDag).toEqual({ min: 15, max: 75 });
+    // 16 °C: 9000 × 0 % / 30 = 0 kr och 9000 × 50 % / 30 = 150 kr per dag
+    expect(r.perDag).toEqual({ min: 0, max: 150 });
   });
 
   it("struntar i datumen när bristen inte är anmäld", () => {

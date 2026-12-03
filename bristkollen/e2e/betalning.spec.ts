@@ -33,17 +33,17 @@ test("betalning i testläge: pris, betalning, ja med lägre belopp och återbeta
   await expect(page.getByRole("heading", { name: "Tack! Vi går igenom din anmälan" })).toBeVisible();
   const sidaLank = (await page.getByRole("link", { name: "Följ ditt ärende" }).getAttribute("href")) as string;
 
-  // Ägaren sätter priset (förslag: 8 000 × 15 % × 0,5 = 600 kr).
+  // Ägaren sätter priset (förslag: 8 000 × 25 % × 0,5 = 1 000 kr).
   await page.getByRole("link", { name: "Öppna granskningssidan" }).click();
   const granskaUrl = page.url();
-  await expect(page.getByLabel(/Pris i kronor/)).toHaveValue("600");
+  await expect(page.getByLabel(/Pris i kronor/)).toHaveValue("1000");
   await expect(page.getByRole("button", { name: "Skicka till hyresvärden" })).toHaveCount(0);
   await page.getByRole("button", { name: "Skicka betalningslänk" }).click();
   await expect(page.getByRole("heading", { name: /Väntar på betalning/ })).toBeVisible();
 
   // Kunden betalar.
   await page.getByRole("link", { name: "Öppna betalningssidan" }).click();
-  await expect(page.getByRole("heading", { name: "Pris: 600 kr" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Pris: 1\s000 kr$/ })).toBeVisible();
   const ruta = page.getByLabel(/Skicka anmälan direkt/);
   await expect(ruta).not.toBeChecked();
   await page.getByRole("button", { name: "Simulera betalning" }).click();
@@ -67,10 +67,10 @@ test("betalning i testläge: pris, betalning, ja med lägre belopp och återbeta
   await page.getByLabel(/Beviljad nedsättning totalt/).fill("100");
   await page.getByRole("button", { name: "Hyresvärden sa ja" }).click();
   // Bekräftelsesteget visar vad som händer med pengarna innan något sparas.
-  await expect(page.getByText(/Kunden får tillbaka 500 kr/)).toBeVisible();
+  await expect(page.getByText(/Kunden får tillbaka 900 kr/)).toBeVisible();
   await page.getByRole("button", { name: "Bekräfta: hyresvärden sa ja" }).click();
   await expect(page.getByText(/Besked: ja, 100 kr/)).toBeVisible();
-  await expect(page.getByText(/Återbetalt 500 kr – mellanskillnad · klar/)).toBeVisible();
+  await expect(page.getByText(/Återbetalt 900 kr – mellanskillnad · klar/)).toBeVisible();
   bredd = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(bredd).toBeLessThanOrEqual(0);
 

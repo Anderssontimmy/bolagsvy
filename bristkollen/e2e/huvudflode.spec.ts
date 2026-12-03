@@ -34,8 +34,8 @@ test("kalkylatorn visar ett spann för en anmäld kall lägenhet", async ({ page
 
   const resultat = kalk.getByRole("heading", { name: "Din uppskattning" });
   await expect(resultat).toBeFocused();
-  // 9 000 kr × 5–25 % × 30 dagar ÷ 30
-  await expect(kalk.getByText(/^450–2\s250 kr$/)).toBeVisible();
+  // 16 °C: 9 000 kr × 0–50 % × 30 dagar ÷ 30
+  await expect(kalk.getByText(/^0–4\s500 kr$/)).toBeVisible();
   await expect(kalk.getByText("Uppskattning – ingen garanti")).toBeVisible();
 });
 
@@ -46,7 +46,7 @@ test("kalkylatorn varnar när bristen inte är anmäld skriftligt", async ({ pag
   await kalk.getByRole("button", { name: "Räkna ut" }).click();
 
   await expect(kalk.getByRole("heading", { name: /inte räkna med någon nedsättning/ })).toBeFocused();
-  await expect(kalk.getByText(/Varje dag utan skriftlig anmälan kan kosta dig ungefär 15–75 kr/)).toBeVisible();
+  await expect(kalk.getByText(/Varje dag utan skriftlig anmälan kan kosta dig ungefär 0–150 kr/)).toBeVisible();
   await expect(kalk.getByRole("link", { name: "Så anmäler du en brist" })).toBeVisible();
 });
 
