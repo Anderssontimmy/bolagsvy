@@ -1,11 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import { Poppins } from "next/font/google";
-import Script from "next/script";
 import type { CSSProperties } from "react";
+import { Matning } from "@/components/Matning";
 import { SidFot } from "@/components/SidFot";
 import { SidHuvud } from "@/components/SidHuvud";
 import { brand } from "@/config/brand";
-import { plausibleDoman } from "@/lib/analys";
 import "./globals.css";
 
 const brod = Poppins({
@@ -47,13 +46,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           {children}
         </main>
         <SidFot />
-        {plausibleDoman && (
-          <Script
-            defer
-            data-domain={plausibleDoman}
-            src={process.env.NEXT_PUBLIC_PLAUSIBLE_SRC ?? "https://plausible.io/js/script.js"}
-          />
-        )}
+        <Matning />
       </body>
     </html>
   );

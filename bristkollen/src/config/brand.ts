@@ -14,7 +14,7 @@ export const brand = {
   beskrivning:
     "Kallt hemma eller trasigt i lägenheten? Räkna ut ungefär hur mycket hyran kan sänkas och lär dig hur du anmäler bristen till hyresvärden.",
   /** Version av integritetspolicyn. Sparas med varje anmälan till väntelistan. */
-  integritetVersion: "2026-11-30-betalning-utkast",
+  integritetVersion: "2026-12-03",
   farger: {
     papper: "#ffffff", // bakgrund
     yta: "#ffffff", // kort och formulär

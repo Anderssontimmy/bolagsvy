@@ -5,7 +5,7 @@ Fas 1 innehåller landningssida, kalkylator, väntelista, fem artiklar och jurid
 
 - Next.js 16 (App Router), TypeScript i strict-läge, Tailwind CSS 4
 - Väntelista i Supabase (EU) – eller i minnet lokalt, utan nycklar
-- Plausible för statistik (cookiefritt, av som standard)
+- Egen besöksräknare utan kakor (/api/h, tabellen halvhyra_traffar) och statistik på /admin
 - Vitest för enhetstester, Playwright för röktest
 
 Faser och plan: [docs/ROADMAP.md](docs/ROADMAP.md). Datamodell för fas 2–4: [docs/DATAMODELL.md](docs/DATAMODELL.md).
@@ -53,8 +53,7 @@ Kopiera `.env.example` till `.env.local` och fyll i det du behöver. Allt är fr
 | `SUPABASE_SECRET_KEY`          | Ja                 | Hemlig nyckel (`sb_secret_…`) eller äldre `service_role`-nyckel. Bara på servern – aldrig `NEXT_PUBLIC_`. |
 | `RESEND_API_KEY`               | För anmälan        | Nyckel från Resend. Slår på anmälan till hyresvärden, tillsammans med `UTSKICK_FRAN` och Supabase. |
 | `UTSKICK_FRAN`                 | För anmälan        | Avsändare, t.ex. `Halvhyra.se <anmalan@halvhyra.se>`. Domänen måste vara verifierad i Resend.   |
-| `NEXT_PUBLIC_PLAUSIBLE_DOMAIN` | Nej                | Slår på Plausible, t.ex. `halvhyra.se`. Tomt = ingen statistik.                                |
-| `NEXT_PUBLIC_PLAUSIBLE_SRC`    | Nej                | Annan skriptadress, om Plausible ger dig en egen. Standard: `https://plausible.io/js/script.js`.   |
+| `STATS_KEY`                    | För /admin         | Nyckeln till statistiken. Öppna `https://halvhyra.se/admin#<nyckel>` en gång per webbläsare.   |
 
 Om `SUPABASE_URL` eller `SUPABASE_SECRET_KEY` saknas i produktion sparas väntelistan bara i minnet, och servern
 loggar en varning. Sätt alltid båda innan lansering.
@@ -100,8 +99,8 @@ MX-post enligt *Domains → Receiving* → *Webhooks → Add webhook* för `emai
 **Supabase:** kör `supabase/schema.sql` (skapar också den privata bucketen `bilagor`).
 
 Statistikhändelser: `kalkylator_start` (första ändringen i kalkylatorn), `kalkylator_klar` (ett resultat visas, med
-egenskaperna `brist` och `utfall`) och `vantelista_anmalan` (lyckad anmälan, med `brist` om den är vald) och `anmalan_skickad` (en anmälan har skickats till hyresvärden). För att se
-egenskaperna i Plausible: lägg till dem under *Site settings → Custom properties*.
+egenskaperna `brist` och `utfall`) och `vantelista_anmalan` (lyckad anmälan, med `brist` om den är vald) och `anmalan_skickad` (en anmälan har skickats till hyresvärden). De räknas av den
+egna räknaren och syns på /admin (egenskaperna sparas som en kort detalj, t.ex. `kyla.uppskattning`).
 
 ### Betalning med garanti
 
@@ -153,8 +152,9 @@ hemliga.
 
 1. Logga in: `npx wrangler login`.
 2. Lägg in de hemliga värdena en gång med `npx wrangler secret put <NAMN>`: `SUPABASE_SECRET_KEY`, `LANK_HEMLIGHET`,
-   `CRON_SECRET`, `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET` och `GRANSKARE_EPOST`.
+   `CRON_SECRET`, `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `GRANSKARE_EPOST` och `STATS_KEY`.
 3. Bygg och driftsätt: `npm run cf:deploy`.
+4. Anmäl nya och ändrade sidor till Bing: `npm run indexnow` (hela sitemapen) eller `npm run indexnow -- /artiklar/x`.
 
 Testa Cloudflare-bygget lokalt med `npm run e2e:cf` (samma webbläsartester, men i workerd som i drift). Next.js-
 inställningen `cacheComponents` är avstängd eftersom adaptern inte stöder den än.
@@ -181,7 +181,7 @@ src/
   lib/vantelista/          Validering, begränsning av anrop och lagring (minne/Supabase)
   lib/anmalan/             Anmälan till hyresvärden: brevtext, validering, lagring och läge (test/av/skarp)
   lib/epost.ts             Utskick via Resend
-  lib/analys.ts            Plausible-händelser
+  lib/analys.ts            Besöksräknaren i webbläsaren (sidvisningar och händelser)
   app/                     Sidor och API (/api/waitlist, /api/anmalan)
   components/              Kalkylator, väntelista, sidhuvud m.m.
   content/artiklar/*.mdx   Artiklarna (metadata och källor i content/artiklar.ts)
