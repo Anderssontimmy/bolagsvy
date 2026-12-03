@@ -3,6 +3,7 @@ import { RESERV_TOLKNING } from "@/lib/ai/typer";
 import { kronorSpann } from "@/lib/format";
 import { kundMejl, mejlGranskare, mejlSvar, uppskattningText } from "./kundmejl";
 import { exempelArende } from "./testdata";
+import { UPPDRAG_MED_KRAV_VERSION } from "./validering";
 
 const LANK = "https://halvhyra.se/arende#abc";
 const a = exempelArende({ status: "skickad", skickad: "2026-12-01T09:00:00.000Z", skickadDatum: "2026-12-01" });
@@ -69,9 +70,9 @@ describe("granskning", () => {
     expect(m.text).toContain("Du får ett mejl när den är skickad.");
     expect(m.text).toContain("Håll aldrig inne hyran");
   });
-  it("lovar inget utskick före betalning när betalning är på", () => {
+  it("lovar inget utskick före betalning när kunden godkänt uppdraget med krav", () => {
     const saljare = { namn: "TK innovations", adress: "Eskilstuna" };
-    const m = kundMejl("granskas", a, LANK, "2026-12-01", { betalaLank: "", saljare });
+    const m = kundMejl("granskas", { ...a, uppdragVersion: UPPDRAG_MED_KRAV_VERSION }, LANK, "2026-12-01", { betalaLank: "", saljare });
     expect(m.amne).toBe("Vi går igenom din anmälan");
     expect(m.text).toContain(
       "Tack för din anmälan. Vi går igenom den och mejlar dig ett pris. Ingenting skickas till Exempelbostäder AB förrän du har betalat.",
@@ -80,6 +81,17 @@ describe("granskning", () => {
     expect(m.text).not.toContain("så snart vi har kontrollerat den");
     expect(m.text).toContain("Håll aldrig inne hyran");
     expect(m.text).toContain(LANK);
+  });
+  it("texten följer kundens uppdrag, inte om betalning råkar vara på eller av just nu", () => {
+    const saljare = { namn: "TK innovations", adress: "Eskilstuna" };
+    // Gratisuppdraget: skickas utan betalning, även om betalning har slagits på sedan dess.
+    const gratis = kundMejl("granskas", a, LANK, "2026-12-01", { betalaLank: "", saljare });
+    expect(gratis.text).toContain("Du får ett mejl när den är skickad.");
+    expect(gratis.text).not.toContain("mejlar dig ett pris");
+    // Uppdraget med krav: betalning först, även om betalning har slagits av sedan dess.
+    const medKrav = kundMejl("granskas", { ...a, uppdragVersion: UPPDRAG_MED_KRAV_VERSION }, LANK, "2026-12-01");
+    expect(medKrav.text).toContain("mejlar dig ett pris");
+    expect(medKrav.text).not.toContain("Du får ett mejl när den är skickad.");
   });
   it("skickar ägarens förklaring när anmälan avvisas", () => {
     const m = kundMejl("avvisad", { ...a, avvisadOrsak: "Hyresvärdens adress verkar fel." }, LANK, "2026-12-01");

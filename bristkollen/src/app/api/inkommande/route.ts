@@ -2,9 +2,10 @@
  * Resend skickar hit varje mejl till svardomänen (händelsen email.received, bara metadata).
  * Vi kontrollerar signaturen och hittar ärendet via adressen arende-<kortId>@… och låter motorn ta hand om det.
  * Mejl till andra adresser på domänen (t.ex. hej@) skickas vidare till ägaren (KONTAKT_TILL / GRANSKARE_EPOST).
+ * Det gör också kundens eget svar på ett ärendemejl (till exempel om ångerrätt), med svar direkt till kunden.
  */
 import { brand } from "@/config/brand";
-import { arFranHyresvard, hittaKortId, textFranMejl, verifieraSignatur } from "@/lib/arende/inkommande";
+import { arFranHyresvard, arFranKund, hittaKortId, textFranMejl, verifieraSignatur } from "@/lib/arende/inkommande";
 import { taEmotSvar } from "@/lib/arende/motor";
 import { hamtaTjanster } from "@/lib/arende/tjanst";
 import type { Epost, Mottagning } from "@/lib/epost";
@@ -57,12 +58,14 @@ export async function POST(request: Request) {
 
   try {
     const mejl = await t.mottagning.hamtaMejl(emailId);
-    const franHyresvard = arFranHyresvard(mejl.fran, a.hyresvardEpost, mejl.autentisering);
+    // Kunden först: kundens eget svar är aldrig hyresvärdens, även om adresserna skulle ligga på samma domän.
+    const franKund = arFranKund(mejl.fran, a.kundEpost, mejl.autentisering);
+    const franHyresvard = !franKund && arFranHyresvard(mejl.fran, a.hyresvardEpost, mejl.autentisering);
     const bilagor = franHyresvard ? await hamtaBilagor(t.mottagning, mejl.id) : [];
     await taEmotSvar(
       t,
       a,
-      { leverantorId: mejl.id, fran: mejl.fran, amne: mejl.amne.slice(0, 300), text: textFranMejl(mejl), bilagor, franHyresvard },
+      { leverantorId: mejl.id, fran: mejl.fran, amne: mejl.amne.slice(0, 300), text: textFranMejl(mejl), bilagor, franHyresvard, franKund },
       brand.url,
     );
     return ok();

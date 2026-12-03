@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dagarMellan, kanBegaraKravIdag, nastaSteg, plusDagar, type Arende } from "./status";
+import { arBetaldEjSkickad, dagarMellan, kanBegaraKravIdag, nastaSteg, plusDagar, type Arende } from "./status";
 import { exempelArende } from "./testdata";
 
 const SKICKAD = "2026-12-01";
@@ -20,6 +20,23 @@ describe("datum", () => {
   });
   it("räknar dagar mellan två datum", () => {
     expect(dagarMellan("2026-12-01", "2026-12-15")).toBe(14);
+  });
+});
+
+describe("betalt men inte skickat", () => {
+  const BETALD = "2026-12-01T10:00:00.000Z";
+  it("gäller ett betalt ärende som väntar på betalning eller har hunnit stängas som obetalt", () => {
+    expect(arBetaldEjSkickad({ status: "vantar_betalning", betald: BETALD })).toBe(true);
+    expect(arBetaldEjSkickad({ status: "obetald", betald: BETALD })).toBe(true);
+    // Kundens sida får betald som ja eller nej.
+    expect(arBetaldEjSkickad({ status: "obetald", betald: true })).toBe(true);
+  });
+  it("gäller inte obetalda ärenden eller ärenden där anmälan har gått iväg", () => {
+    expect(arBetaldEjSkickad({ status: "vantar_betalning", betald: null })).toBe(false);
+    expect(arBetaldEjSkickad({ status: "obetald", betald: false })).toBe(false);
+    for (const status of ["skickad", "besvarad", "atgardad", "avbruten", "vantar_granskning"]) {
+      expect(arBetaldEjSkickad({ status, betald: BETALD })).toBe(false);
+    }
   });
 });
 

@@ -168,7 +168,7 @@ export function mejlUtfallNej(a: Kund, lank: string): Mejltext {
     amne: "Hyresvärden har inte gått med på sänkt hyra",
     text: `${hej(a)}
 
-Hyresvärden har inte gått med på kravet på hyresnedsättning. Enligt garantin betalar vi tillbaka hela beloppet du betalade. Du får ett separat mejl när pengarna är på väg.
+Hyresvärden har inte gått med på kravet på hyresnedsättning. Enligt garantin betalar vi tillbaka hela beloppet du betalade. Du får ett separat mejl om återbetalningen.
 
 Vill du gå vidare kan du vända dig till hyresnämnden. Läs mer: ${ARTIKEL}
 
@@ -251,6 +251,21 @@ export function mejlGranskareVarning(a: Agare, lank: string): Mejltext {
     text: `Garantin för ärende ${a.kortId} (${a.kundNamn}) går ut ${datum(a.garantiSlut)}.
 
 Har hyresvärden gått med på sänkt hyra? Markera det på granskningssidan innan dess. Annars betalas ${kronor(a.pris ?? 0)} tillbaka automatiskt.
+
+${VIDAREBEFORDRA_INTE}
+
+${lank}`,
+  };
+}
+
+/** Till ägaren: kunden har betalat men anmälan har inte gått att skicka (mer än ett dygn efter betalningen). */
+export function mejlBetaltEjSkickat(
+  a: Pick<Arende, "amne" | "kortId" | "kundNamn" | "hyresvardNamn" | "betald">,
+  lank: string,
+): Mejltext {
+  return {
+    amne: `Betalt ärende kunde inte skickas: ${a.amne}`,
+    text: `Ärende ${a.kortId} (${a.kundNamn}) är betalt sedan ${a.betald ? tidText(a.betald) : ""} men anmälan till ${a.hyresvardNamn} har inte gått att skicka. Vi försöker igen varje natt. Kontrollera ärendet – om det inte går att skicka kan du betala tillbaka allt på granskningssidan.
 
 ${VIDAREBEFORDRA_INTE}
 

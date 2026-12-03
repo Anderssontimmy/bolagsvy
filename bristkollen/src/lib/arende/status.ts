@@ -162,6 +162,15 @@ const SKICKAD: readonly ArendeStatus[] = ["skickad", "besvarad", "atgardad"];
 
 export const arBetald = (a: Pick<Arende, "betald">) => a.betald !== null;
 
+/**
+ * Betalt, men anmälan har inte gått iväg än (väntar på betalning eller har hunnit stängas som obetalt).
+ * Tar emot betald som tid (servern, granskningssidan) eller ja/nej (kundens sidor).
+ */
+export function arBetaldEjSkickad(a: { status: string; betald: string | boolean | null }): boolean {
+  const betald = typeof a.betald === "boolean" ? a.betald : a.betald !== null;
+  return betald && (a.status === "vantar_betalning" || a.status === "obetald");
+}
+
 export function plusDagar(datum: string, dagar: number): string {
   const d = new Date(`${datum}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + dagar);

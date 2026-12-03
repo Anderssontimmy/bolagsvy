@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { arFranHyresvard, hittaKortId, textFranMejl, verifieraSignatur } from "./inkommande";
+import { arFranHyresvard, arFranKund, hittaKortId, textFranMejl, verifieraSignatur } from "./inkommande";
 
 const HEMLIGHET_RA = Buffer.from("testhemlighet-32-tecken-lang-xx!");
 const HEMLIGHET = `whsec_${HEMLIGHET_RA.toString("base64")}`;
@@ -50,6 +50,24 @@ describe("avsändaren", () => {
     expect(arFranHyresvard("bedragare@annan.se", hv, null)).toBe(false);
     expect(arFranHyresvard(hv, hv, { spf: "fail", dkim: "pass", dmarc: "fail" })).toBe(false);
     expect(arFranHyresvard(hv, hv, { spf: "fail", dkim: "fail", dmarc: "gray" })).toBe(false);
+  });
+});
+
+describe("kundens egna svar", () => {
+  const kund = "anna@exempel.se";
+  it("känner igen kundens adress, med och utan namn och oavsett versaler", () => {
+    expect(arFranKund("anna@exempel.se", kund, null)).toBe(true);
+    expect(arFranKund("Anna Andersson <ANNA@Exempel.se>", kund, { spf: "pass", dkim: "pass", dmarc: "pass" })).toBe(true);
+    expect(arFranKund("anna@exempel.se", "Anna@EXEMPEL.se", null)).toBe(true);
+  });
+  it("godtar inte andra adresser, inte ens på samma domän", () => {
+    expect(arFranKund("bertil@exempel.se", kund, null)).toBe(false);
+    expect(arFranKund("felanmalan@exempelbostader.se", kund, null)).toBe(false);
+    expect(arFranKund("", kund, null)).toBe(false);
+  });
+  it("stoppar förfalskad avsändare", () => {
+    expect(arFranKund(kund, kund, { spf: "fail", dkim: "pass", dmarc: "fail" })).toBe(false);
+    expect(arFranKund(kund, kund, { spf: "fail", dkim: "fail", dmarc: "gray" })).toBe(false);
   });
 });
 

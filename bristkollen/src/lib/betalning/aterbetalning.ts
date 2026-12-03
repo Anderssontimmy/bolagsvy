@@ -104,7 +104,9 @@ export async function skickaAterbetalning(
     console.error(`Återbetalning misslyckades (ärende ${a.id}):`, meddelande);
     // Stripe avvisar den för gott (till exempel redan återbetald): då stoppas raden, så att nattjobbet inte försöker
     // varje natt och ägaren inte mejlas varje gång.
-    const slutgiltigt = meddelande.includes("(charge_already_refunded)") || meddelande.includes("(amount_too_large)");
+    const slutgiltigt = ["charge_already_refunded", "amount_too_large", "charge_disputed", "resource_missing"].some((kod) =>
+      meddelande.includes(`(${kod})`),
+    );
     const uppdaterad = new Date().toISOString();
     // Utan granskare finns ingen att mejla (bara testläge: i drift kräver betalning en granskare), då räknas ägaren som underrättad.
     const mejlaAgare = async () => {

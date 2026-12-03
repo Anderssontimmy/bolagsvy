@@ -128,12 +128,24 @@ describe("månadshyra och uppdragsversion", () => {
     expect(await lagrat(testlank.split("#")[1])).toMatchObject({ manadshyra: 8500, uppdragVersion: UPPDRAG_MED_KRAV_VERSION });
   });
 
-  it("bekräftelsesidan får veta om betalning är på, så att texterna stämmer", async () => {
-    const token = await nyttArende();
-    expect((await (await json(bekrafta, { token })).json()).betalning).toBe(false);
+  it("bekräftelsesidan får veta om ärendet har uppdraget med betalning, så att texterna stämmer", async () => {
     vi.stubEnv("HALVHYRA_TESTBETALNING", "ja");
+    const token = await nyttArende([], { uppdragVersion: UPPDRAG_MED_KRAV_VERSION });
     expect((await (await json(bekrafta, { token })).json()).betalning).toBe(true);
     expect((await (await json(bekrafta, { token, skicka: true })).json()).betalning).toBe(true);
+  });
+
+  it("texterna följer ärendets uppdrag, inte om betalning är på just nu", async () => {
+    // Gratisuppdraget kvar efter att betalning slagits på: inga texter om betalning.
+    const gratis = await nyttArende();
+    vi.stubEnv("HALVHYRA_TESTBETALNING", "ja");
+    expect((await (await json(bekrafta, { token: gratis })).json()).betalning).toBe(false);
+    expect((await (await json(bekrafta, { token: gratis, skicka: true })).json()).betalning).toBe(false);
+    // Uppdraget med krav kvar efter att betalning slagits av: texterna om betalning står kvar.
+    const medKrav = await nyttArende([], { uppdragVersion: UPPDRAG_MED_KRAV_VERSION });
+    vi.unstubAllEnvs();
+    expect((await (await json(bekrafta, { token: medKrav })).json()).betalning).toBe(true);
+    expect((await (await json(bekrafta, { token: medKrav, skicka: true })).json()).betalning).toBe(true);
   });
 
   it("stoppar en anmälan utan månadshyra", async () => {

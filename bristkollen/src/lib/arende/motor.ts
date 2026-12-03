@@ -222,24 +222,35 @@ export type Inkommande = {
   text: string;
   bilagor: { filnamn: string; typ: string; data: Buffer }[];
   franHyresvard: boolean;
+  /** Kundens eget svar på ett av våra mejl. Går före franHyresvard: kunden är aldrig hyresvärden. */
+  franKund?: boolean;
 };
 
 const saktFilnamn = (namn: string) => namn.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").slice(-80) || "fil";
+const enRad = (s: string) => s.replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim();
 
-/** Ett mejl till ärendets adress. Bara mejl från hyresvärden tolkas, sparas med bilagor och skickas vidare. */
+/**
+ * Ett mejl till ärendets adress. Bara mejl från hyresvärden tolkas, sparas med bilagor och skickas vidare till kunden.
+ * Kundens eget svar (till exempel om ångerrätt) sparas som okänd avsändare och skickas vidare till ägaren.
+ */
 export async function taEmotSvar(
   t: AktivaTjanster,
   a: Arende,
   in_: Inkommande,
   bas: string,
 ): Promise<"ny" | "dubblett" | "okand"> {
-  const tolkning = in_.franHyresvard ? await t.ai.tolkaSvar({ anmalan: a.brevtext, svar: in_.text }) : null;
+  const franKund = in_.franKund === true;
+  const franHyresvard = in_.franHyresvard && !franKund;
+  // Först ägarmejlet, sedan sparas meddelandet: går mejlet inte iväg kastas felet och Resend skickar webhooken igen.
+  // Idempotensnyckeln gör att ett nytt försök (eller en dubblett) aldrig ger två mejl.
+  if (franKund) await vidareTillAgaren(t, a, in_);
+  const tolkning = franHyresvard ? await t.ai.tolkaSvar({ anmalan: a.brevtext, svar: in_.text }) : null;
   const id = randomUUID();
   const resultat = await t.lagring.laggTillMeddelande({
     id,
     arendeId: a.id,
     riktning: "in",
-    typ: in_.franHyresvard ? "hyresvardssvar" : "okand_avsandare",
+    typ: franHyresvard ? "hyresvardssvar" : "okand_avsandare",
     fran: in_.fran,
     till: svarAdress(t, a),
     kopia: null,
@@ -253,7 +264,7 @@ export async function taEmotSvar(
     skapad: new Date().toISOString(),
   });
   if (resultat === "dubblett") return "dubblett";
-  if (!in_.franHyresvard) return "okand";
+  if (!franHyresvard) return "okand";
 
   for (const [i, b] of in_.bilagor.entries()) {
     const sokvag = `${a.id}/hv-${id}-${i + 1}-${saktFilnamn(b.filnamn)}`;
@@ -273,4 +284,17 @@ export async function taEmotSvar(
   }
   await hantera(t, a, { typ: "hyresvardSvarade", meddelandeId: id }, bas);
   return "ny";
+}
+
+/** Kundens svar till ägaren. Svar på mejlet går direkt till kunden. Aldrig till hyresvärden. */
+async function vidareTillAgaren(t: AktivaTjanster, a: Arende, in_: Inkommande) {
+  if (!t.kontaktTill || !t.epost) return;
+  await t.epost.skicka({
+    fran: t.fran,
+    till: [t.kontaktTill],
+    svarTill: [a.kundEpost],
+    amne: `Svar från kunden: ${enRad(in_.amne)}`.slice(0, 250),
+    text: `Kunden svarade på ett mejl i ärende ${a.kortId}. Det kan till exempel gälla ångerrätt – svara kunden direkt.\n\n----------\n${in_.text}`,
+    idempotensnyckel: `kund-svar-vidare-${in_.leverantorId}`,
+  });
 }

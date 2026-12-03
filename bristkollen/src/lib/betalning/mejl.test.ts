@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { exempelArende } from "@/lib/arende/testdata";
-import { kronor, kronorSpann } from "@/lib/format";
+import { kronor, kronorSpann, tidText } from "@/lib/format";
 import {
   kvittoText,
   mejlAterbetalning,
@@ -9,6 +9,7 @@ import {
   mejlAtgardadSammaDag,
   mejlBetalningPaminnelse,
   mejlBetalningslank,
+  mejlBetaltEjSkickat,
   mejlGranskareKrav,
   mejlGranskareVarning,
   mejlKravSkickat,
@@ -95,6 +96,11 @@ describe("mejl till kunden om betalning", () => {
     expect(mejlUtfallNej(a, LANK).text).toMatch(/hyresnämnden/);
     expect(mejlUtfallNej(a, LANK).text).toMatch(/betalar vi tillbaka hela beloppet/);
   });
+  it("nej: återbetalningsmejlet skickas först, så beskedet lovar ett mejl om återbetalningen och inte att pengarna är på väg", () => {
+    const text = mejlUtfallNej(a, LANK).text;
+    expect(text).toContain("Du får ett separat mejl om återbetalningen.");
+    expect(text).not.toContain("när pengarna är på väg");
+  });
   it("återbetalningen förklarar orsaken", () => {
     expect(mejlAterbetalning(a, 300, "mellanskillnad", LANK).text).toContain("mellanskillnaden, 300 kr");
     expect(mejlAterbetalning(a, 900, "utgatt", LANK).text).toContain("inom 60 dagar");
@@ -156,6 +162,14 @@ describe("mejl till ägaren", () => {
     expect(m.text).not.toContain("Händer det igen");
     expect(m.text).toContain("Vidarebefordra inte det här mejlet");
   });
+  it("betalt ärende som inte kunde skickas: ämne, vad som hänt, att vi försöker igen och vägen till full återbetalning", () => {
+    const m = mejlBetaltEjSkickat(a, "https://halvhyra.se/granska#g");
+    expect(m.amne).toBe(`Betalt ärende kunde inte skickas: ${a.amne}`);
+    expect(m.text).toContain(`Ärende abcde23456 (Anna Andersson) är betalt sedan ${tidText(a.betald as string)} men anmälan till Exempelbostäder AB har inte gått att skicka.`);
+    expect(m.text).toContain("Vi försöker igen varje natt.");
+    expect(m.text).toContain("om det inte går att skicka kan du betala tillbaka allt på granskningssidan.");
+    expect(m.text).toContain("https://halvhyra.se/granska#g");
+  });
   it("alla mejl med granskningslänk varnar för att vidarebefordra dem, före länken", () => {
     const lank = "https://halvhyra.se/granska#g";
     const varning = "Vidarebefordra inte det här mejlet – länken ger full tillgång till ärendet.";
@@ -163,6 +177,7 @@ describe("mejl till ägaren", () => {
       mejlGranskareKrav(exempelArende({ ...a, kravStatus: "vantar_granskning" }), lank),
       mejlGranskareVarning(a, lank),
       mejlAterbetalningMisslyckades(a, 300, lank),
+      mejlBetaltEjSkickat(a, lank),
     ];
     for (const m of mejl) {
       expect(m.text).toContain(varning);

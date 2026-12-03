@@ -81,7 +81,7 @@ describe("aterbetala", () => {
       throw new Error(`Stripe svarade 400 (${kod})`);
     },
   });
-  it.each(["charge_already_refunded", "amount_too_large"])(
+  it.each(["charge_already_refunded", "amount_too_large", "charge_disputed", "resource_missing"])(
     "Stripe avvisar för gott (%s): ägaren mejlas, raden blir stoppad och nattjobbet tar inte med raden",
     async (kod) => {
       const { t, skickat } = await med([rad({})]);

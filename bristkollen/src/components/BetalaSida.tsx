@@ -14,7 +14,6 @@ type Vy = {
   hyresvardNamn: string;
   betalaSenast: string | null;
   saljare: { namn: string; adress: string };
-  sidaLank: string | null;
   testlage: boolean;
 };
 
@@ -202,11 +201,7 @@ export function BetalaSida() {
               ? "Ärendet är avslutat och pengarna betalas tillbaka."
               : `Betalningen är klar och anmälan är skickad till ${vy.hyresvardNamn}.`}
         </p>
-        {vy.sidaLank && (
-          <a href={vy.sidaLank} className="font-semibold text-primar underline">
-            Följ ditt ärende
-          </a>
-        )}
+        <p>Följ ditt ärende via länken i mejlet från oss.</p>
       </section>
     );
   }

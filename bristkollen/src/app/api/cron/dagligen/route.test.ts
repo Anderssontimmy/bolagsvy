@@ -2,19 +2,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as bekrafta } from "@/app/api/arende/bekrafta/route";
 import { POST as skapa } from "@/app/api/arende/route";
 import { POST as sida } from "@/app/api/arende/sida/route";
+import { brand } from "@/config/brand";
 import { minnesLagring, tomtMinne, type ArendeLagring, type Minne } from "@/lib/arende/lagring";
-import { ANMALAN, exempelArende } from "@/lib/arende/testdata";
+import { ANMALAN, exempelArende, falskEpost } from "@/lib/arende/testdata";
+import type { AktivaTjanster } from "@/lib/arende/tjanst";
+import type { Mejl } from "@/lib/epost";
 import { GET } from "./route";
 
 // Vanligtvis används den riktiga (minnes)lagringen. Enskilda tester byter ut metoder för att provoka fel.
-const overstyr = vi.hoisted(() => ({ lagring: null as Partial<ArendeLagring> | null }));
+// extra: andra tjänster än lagringen (till exempel e-post och granskare, som inte finns i testläget).
+const overstyr = vi.hoisted(() => ({
+  lagring: null as Partial<ArendeLagring> | null,
+  extra: null as Partial<AktivaTjanster> | null,
+}));
 vi.mock("@/lib/arende/tjanst", async (importOriginal) => {
   const riktig = await importOriginal<typeof import("@/lib/arende/tjanst")>();
   return {
     ...riktig,
     hamtaTjanster: (...args: Parameters<typeof riktig.hamtaTjanster>) => {
       const t = riktig.hamtaTjanster(...args);
-      return t.lage !== "av" && overstyr.lagring ? { ...t, lagring: { ...t.lagring, ...overstyr.lagring } } : t;
+      if (t.lage === "av" || (!overstyr.lagring && !overstyr.extra)) return t;
+      return { ...t, ...overstyr.extra, lagring: { ...t.lagring, ...overstyr.lagring } };
     },
   };
 });
@@ -35,6 +43,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   overstyr.lagring = null;
+  overstyr.extra = null;
   vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -180,6 +189,76 @@ describe("dagligen: betalning (testläge)", () => {
     expect(await (await kor()).json()).toMatchObject({ aterbetalningar: 1, fel: 0 });
     expect(await nyss()).toBe("vantar");
     expect(await gammal()).toBe("klar");
+  });
+});
+
+describe("dagligen: betalt ärende vars anmälan inte går att skicka", () => {
+  const AGARE = "agare@exempel.se";
+  const timmarSedan = (timmar: number) => new Date(Date.now() - timmar * 60 * 60 * 1000).toISOString();
+  /** Resend nekar anmälan, men inte mejlet till ägaren (om inte felPaAgare är satt). */
+  async function betaltOchBlockerat(status: "vantar_betalning" | "obetald", betald: string | null, tecken: string, over: Partial<AktivaTjanster> = {}) {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const skickat: Mejl[] = [];
+    overstyr.extra = { epost: falskEpost(skickat, (m) => m.idempotensnyckel.startsWith("anmalan")), granskareEpost: AGARE, ...over };
+    const a = exempelArende({
+      id: `55555555-5555-4555-8555-55555555555${tecken}`,
+      kortId: `cron33333${tecken}`,
+      status,
+      pris: 600,
+      prisSatt: "2026-12-01",
+      betalaSenast: "2999-12-31",
+      betalPaminnelse: true,
+      betald,
+    });
+    await minnesLagring().skapa(a);
+    return { a, skickat };
+  }
+
+  it.each(["vantar_betalning", "obetald"] as const)("ägaren mejlas när ett betalt ärende (%s) inte gått att skicka på över ett dygn", async (status) => {
+    const { a, skickat } = await betaltOchBlockerat(status, timmarSedan(25), "1");
+    expect(await (await kor()).json()).toMatchObject({ fel: 1 });
+    expect(skickat).toHaveLength(1);
+    const [m] = skickat;
+    expect(m.till).toEqual([AGARE]);
+    expect(m.amne).toBe(`Betalt ärende kunde inte skickas: ${a.amne}`);
+    expect(m.text).toContain("är betalt sedan");
+    expect(m.text).toContain("har inte gått att skicka");
+    expect(m.text).toContain("Vidarebefordra inte det här mejlet");
+    expect(m.text).toContain(`${brand.url}/granska#${a.kortId}.`);
+    expect(m.idempotensnyckel).toMatch(new RegExp(`^betalt-ej-skickat-${a.id}-\\d{4}-\\d{2}-\\d{2}$`));
+    // Ärendet står kvar som det var: nattjobbet försöker igen nästa natt.
+    expect((await minnesLagring().hamtaViaId(a.id))?.status).toBe(status);
+  });
+  it("mejlar inte när betalningen är yngre än ett dygn", async () => {
+    const { skickat } = await betaltOchBlockerat("vantar_betalning", timmarSedan(23), "2");
+    expect(await (await kor()).json()).toMatchObject({ fel: 1 });
+    expect(skickat).toEqual([]);
+  });
+  it("mejlar högst en gång per dag, även om nattjobbet körs flera gånger", async () => {
+    const { skickat } = await betaltOchBlockerat("vantar_betalning", timmarSedan(48), "3");
+    await kor();
+    await kor();
+    expect(skickat).toHaveLength(1);
+  });
+  it("mejlar inte om ärendet inte är betalt, eller om ägaren saknas", async () => {
+    const obetalt = await betaltOchBlockerat("vantar_betalning", null, "4");
+    // Ett obetalt ärende hanteras av betalningskontrollen och lyckas, så ingenting mejlas.
+    await kor();
+    expect(obetalt.skickat).toEqual([]);
+    const utanAgare = await betaltOchBlockerat("vantar_betalning", timmarSedan(48), "5", { granskareEpost: null });
+    expect(await (await kor()).json()).toMatchObject({ fel: 1 });
+    expect(utanAgare.skickat).toEqual([]);
+  });
+  it("ett mejl till ägaren som misslyckas stoppar inte körningen, och felet loggas", async () => {
+    const { a } = await betaltOchBlockerat("vantar_betalning", timmarSedan(48), "6", {
+      epost: falskEpost([], (m) => m.idempotensnyckel.startsWith("anmalan") || m.idempotensnyckel.startsWith("betalt-ej-skickat")),
+    });
+    const fellogg = vi.mocked(console.error);
+    const svar = await kor();
+    expect(svar.status).toBe(200);
+    // Ett fel för själva ärendet. Det misslyckade mejlet loggas men räknas inte som ett till.
+    expect(await svar.json()).toMatchObject({ fel: 1 });
+    expect(fellogg.mock.calls.some((c) => String(c[0]).includes("betalt ärende") && String(c[0]).includes(a.id))).toBe(true);
   });
 });
 

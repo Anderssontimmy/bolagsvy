@@ -3,7 +3,7 @@
  * kryssat i rutan. Priset kommer alltid från databasen – webbläsaren skickar aldrig ett belopp.
  */
 import { avstangd, basAdress, fel, forManga, ipFran, lasJson, olasligt } from "@/lib/arende/http";
-import { betalaLank, sidaLank } from "@/lib/arende/motor";
+import { betalaLank } from "@/lib/arende/motor";
 import { betalaToken, hamtaTjanster, idagSverige, lasBetalaToken } from "@/lib/arende/tjanst";
 import { kanBetala } from "@/lib/betalning/betalning";
 import { prisforslag } from "@/lib/betalning/pris";
@@ -54,7 +54,6 @@ export async function POST(request: Request) {
     hyresvardNamn: a.hyresvardNamn,
     betalaSenast: a.betalaSenast,
     saljare: t.betalning.saljare,
-    sidaLank: a.betald ? sidaLank(t, a, bas) : null,
     testlage: t.lage === "test",
   });
 }

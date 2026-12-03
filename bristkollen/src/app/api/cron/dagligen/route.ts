@@ -5,10 +5,12 @@
  * Varje steg har egen felhantering: ett fel i ett steg (till exempel att en lista inte går att hämta) stoppar inte de andra.
  */
 import { brand } from "@/config/brand";
-import { hantera } from "@/lib/arende/motor";
-import { hamtaTjanster, idagSverige } from "@/lib/arende/tjanst";
+import { granskaLank, hantera } from "@/lib/arende/motor";
+import type { Arende } from "@/lib/arende/status";
+import { hamtaTjanster, idagSverige, type AktivaTjanster } from "@/lib/arende/tjanst";
 import { skickaAterbetalning } from "@/lib/betalning/aterbetalning";
 import { taEmotBetalning } from "@/lib/betalning/betalning";
+import { mejlBetaltEjSkickat } from "@/lib/betalning/mejl";
 
 export async function GET(request: Request) {
   const t = hamtaTjanster();
@@ -89,7 +91,32 @@ export async function GET(request: Request) {
     } catch (e) {
       fel++;
       console.error(`Daglig kontroll misslyckades (ärende ${a.id}):`, e instanceof Error ? e.message : "okänt fel");
+      await varnaAgareBetaltEjSkickat(t, a, nu, idag);
     }
   }
   return Response.json({ raderade, behandlade, aterbetalningar, fel });
+}
+
+const DYGN_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Ett betalat ärende vars anmälan inte gått att skicka på över ett dygn: ägaren får veta det, så att kunden inte
+ * står utan anmälan och utan återbetalning. Högst ett mejl per ärende och dag. Ett fel här stoppar aldrig körningen.
+ */
+async function varnaAgareBetaltEjSkickat(t: AktivaTjanster, a: Arende, nu: Date, idag: string) {
+  if (!a.betald || (a.status !== "vantar_betalning" && a.status !== "obetald")) return;
+  if (nu.getTime() - Date.parse(a.betald) <= DYGN_MS) return;
+  if (!t.granskareEpost || !t.epost) return;
+  try {
+    const m = mejlBetaltEjSkickat(a, granskaLank(t, a, brand.url));
+    await t.epost.skicka({
+      fran: t.fran,
+      till: [t.granskareEpost],
+      amne: m.amne,
+      text: m.text,
+      idempotensnyckel: `betalt-ej-skickat-${a.id}-${idag}`,
+    });
+  } catch (e) {
+    console.error(`Mejlet om betalt ärende som inte kunde skickas misslyckades (ärende ${a.id}):`, e instanceof Error ? e.message : "okänt fel");
+  }
 }

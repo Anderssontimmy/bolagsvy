@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { knappPrimar, knappSekundar } from "@/components/knappar";
 import { KATEGORI_TEXT, RESERV_TOLKNING, type Kategori } from "@/lib/ai/typer";
+import { arBetaldEjSkickad } from "@/lib/arende/status";
 import { datumText, idagIso, kronor, tidText } from "@/lib/format";
 
 type Meddelande = {
@@ -236,7 +237,7 @@ export function ArendeSida() {
         <h2 id="status-rubrik" className="mt-1 text-2xl">
           {vy.betald && vy.status === "atgardad"
             ? "Bristen är åtgärdad"
-            : vy.betald && vy.status === "vantar_betalning"
+            : arBetaldEjSkickad(vy)
               ? "Betald – anmälan skickas"
               : STATUS[vy.status]}
         </h2>
@@ -394,7 +395,7 @@ export function ArendeSida() {
         </section>
       )}
 
-      {vy.status === "obetald" && (
+      {vy.status === "obetald" && !vy.betald && (
         <section aria-labelledby="obetald-rubrik" className="rounded-xl border-2 border-glod bg-glod-ljus p-5 sm:p-6">
           <h2 id="obetald-rubrik" className="text-2xl">
             Ärendet är stängt

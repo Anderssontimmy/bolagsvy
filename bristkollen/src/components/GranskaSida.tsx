@@ -107,7 +107,7 @@ function statusRubrik(vy: Vy): string {
     case "vantar_betalning":
       return vy.betald ? "Betalt – anmälan skickas" : `Väntar på betalning till och med ${d(vy.betalaSenast)}`;
     case "obetald":
-      return "Stängt – kunden betalade inte";
+      return vy.betald ? "Betalt – anmälan skickas" : "Stängt – kunden betalade inte";
     case "avbruten":
       return "Avbrutet – pengarna betalas tillbaka";
     default:

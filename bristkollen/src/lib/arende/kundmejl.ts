@@ -19,6 +19,7 @@ import {
 } from "@/lib/betalning/mejl";
 import { ARTIKEL, HYRAN, VIDAREBEFORDRA_INTE, avslut, hej } from "./mejldelar";
 import type { Arende, KundMejl } from "./status";
+import { arUppdragMedKrav } from "./validering";
 
 type K = Pick<
   Arende,
@@ -33,6 +34,7 @@ type K = Pick<
   | "manadshyra"
   | "avvisadOrsak"
   | "kortId"
+  | "uppdragVersion"
   | "pris"
   | "betalaSenast"
   | "betald"
@@ -43,10 +45,11 @@ type K = Pick<
   | "utfallBelopp"
 >;
 
-function mejlGranskas(a: K, lank: string, extra: MejlExtra): Mejltext {
-  // Med betalning på skickas ingenting till hyresvärden förrän kunden har betalat.
+function mejlGranskas(a: K, lank: string): Mejltext {
+  // Texten följer uppdraget kunden godkände, inte om betalning är på just nu: med uppdraget med krav skickas ingenting
+  // till hyresvärden förrän kunden har betalat.
   const vad =
-    extra.saljare !== null
+    arUppdragMedKrav(a.uppdragVersion)
       ? `Vi går igenom den och mejlar dig ett pris. Ingenting skickas till ${a.hyresvardNamn} förrän du har betalat.`
       : `Vi går igenom den och skickar den till ${a.hyresvardNamn} så snart vi har kontrollerat den. Du får ett mejl när den är skickad.`;
   return {
@@ -230,7 +233,7 @@ export type MejlExtra = { betalaLank: string; saljare: Saljare | null };
 export function kundMejl(typ: KundMejl, a: K, lank: string, idag: string, extra: MejlExtra = { betalaLank: "", saljare: null }): Mejltext {
   switch (typ) {
     case "granskas":
-      return mejlGranskas(a, lank, extra);
+      return mejlGranskas(a, lank);
     case "avvisad":
       return mejlAvvisad(a, lank);
     case "skickad":

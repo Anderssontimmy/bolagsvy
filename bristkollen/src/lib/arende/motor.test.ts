@@ -123,6 +123,88 @@ describe("taEmotSvar", () => {
     expect(skickat).toEqual([]);
     expect((await t.lagring.hamtaViaKortId(a.kortId))?.status).toBe("skickad");
   });
+
+  describe("kundens svar på ett mejl till ärendeadressen", () => {
+    const AGARE = "kontakt@exempel.se";
+    const kundSvar = { leverantorId: "k1", fran: "Anna Andersson <anna@exempel.se>", amne: "Sv: Din anmälan är granskad", text: "Jag vill ångra mitt köp.", franHyresvard: false, franKund: true, bilagor: [] };
+
+    it("sparas som förut och skickas vidare till ägaren, med svar direkt till kunden", async () => {
+      const skickat: Mejl[] = [];
+      const t = testTjanster({ epost: falskEpost(skickat), ai, kontaktTill: AGARE });
+      const a = skickatArende();
+      await t.lagring.skapa(a);
+      expect(await taEmotSvar(t, a, kundSvar, BAS)).toBe("okand");
+      expect(await t.lagring.meddelanden(a.id)).toMatchObject([{ riktning: "in", typ: "okand_avsandare", aiSammanfattning: null, text: "Jag vill ångra mitt köp." }]);
+      expect(skickat).toHaveLength(1);
+      expect(skickat[0]).toMatchObject({
+        fran: t.fran,
+        till: [AGARE],
+        svarTill: [a.kundEpost],
+        amne: "Svar från kunden: Sv: Din anmälan är granskad",
+        idempotensnyckel: "kund-svar-vidare-k1",
+      });
+      expect(skickat[0].text).toBe(
+        `Kunden svarade på ett mejl i ärende ${a.kortId}. Det kan till exempel gälla ångerrätt – svara kunden direkt.\n\n----------\nJag vill ångra mitt köp.`,
+      );
+    });
+    it("räknas inte som ett svar från hyresvärden: ingen tolkning, inget mejl till kunden, ärendet oförändrat", async () => {
+      const skickat: Mejl[] = [];
+      const t = testTjanster({ epost: falskEpost(skickat), ai, kontaktTill: AGARE });
+      const a = skickatArende();
+      await t.lagring.skapa(a);
+      // Även om avsändaren skulle passera som hyresvärd (till exempel samma domän) går kundens eget mejl före.
+      expect(await taEmotSvar(t, a, { ...kundSvar, franHyresvard: true, bilagor: [{ filnamn: "a.pdf", typ: "application/pdf", data: Buffer.from("x") }] }, BAS)).toBe("okand");
+      expect(await t.lagring.meddelanden(a.id)).toMatchObject([{ typ: "okand_avsandare", aiSammanfattning: null }]);
+      expect(await t.lagring.bilagor(a.id)).toEqual([]);
+      expect((await t.lagring.hamtaViaKortId(a.kortId))?.status).toBe("skickad");
+      expect(skickat.map((m) => m.till)).toEqual([[AGARE]]);
+      expect(skickat.some((m) => m.till.includes(a.hyresvardEpost) || m.till.includes(a.kundEpost))).toBe(false);
+    });
+    it("ämnet görs till en rad, så att ett radbrott inte kan lägga till rubriker", async () => {
+      const skickat: Mejl[] = [];
+      const t = testTjanster({ epost: falskEpost(skickat), ai, kontaktTill: AGARE });
+      const a = skickatArende();
+      await t.lagring.skapa(a);
+      await taEmotSvar(t, a, { ...kundSvar, amne: "Hej\r\nBcc: x@y.se" }, BAS);
+      expect(skickat[0].amne).toBe("Svar från kunden: Hej Bcc: x@y.se");
+    });
+    it("samma mejl skickas bara vidare en gång", async () => {
+      const skickat: Mejl[] = [];
+      const t = testTjanster({ epost: falskEpost(skickat), ai, kontaktTill: AGARE });
+      const a = skickatArende();
+      await t.lagring.skapa(a);
+      await taEmotSvar(t, a, kundSvar, BAS);
+      expect(await taEmotSvar(t, a, kundSvar, BAS)).toBe("dubblett");
+      expect(skickat).toHaveLength(1);
+      expect(await t.lagring.meddelanden(a.id)).toHaveLength(1);
+    });
+    it("går ägarmejlet inte iväg kastas felet och inget sparas, så att Resend skickar mejlet igen", async () => {
+      const t = testTjanster({ epost: falskEpost([], () => true), ai, kontaktTill: AGARE });
+      const a = skickatArende();
+      await t.lagring.skapa(a);
+      await expect(taEmotSvar(t, a, kundSvar, BAS)).rejects.toThrow();
+      expect(await t.lagring.meddelanden(a.id)).toEqual([]);
+    });
+    it("sparas men skickas inte vidare utan kontaktadress eller i testläge", async () => {
+      const skickat: Mejl[] = [];
+      const utanAdress = testTjanster({ epost: falskEpost(skickat), ai, kontaktTill: null });
+      const a = skickatArende();
+      await utanAdress.lagring.skapa(a);
+      expect(await taEmotSvar(utanAdress, a, kundSvar, BAS)).toBe("okand");
+      const testlage = testTjanster({ lage: "test", epost: null, ai, kontaktTill: AGARE });
+      expect(await taEmotSvar(testlage, a, { ...kundSvar, leverantorId: "k2" }, BAS)).toBe("okand");
+      expect(skickat).toEqual([]);
+      expect(await utanAdress.lagring.meddelanden(a.id)).toHaveLength(1);
+    });
+    it("andra okända avsändare skickas inte vidare till ägaren", async () => {
+      const skickat: Mejl[] = [];
+      const t = testTjanster({ epost: falskEpost(skickat), ai, kontaktTill: AGARE });
+      const a = skickatArende();
+      await t.lagring.skapa(a);
+      await taEmotSvar(t, a, { ...svar, fran: "x@annan.se", franHyresvard: false, bilagor: [] }, BAS);
+      expect(skickat).toEqual([]);
+    });
+  });
 });
 
 describe("granskning av ägaren", () => {

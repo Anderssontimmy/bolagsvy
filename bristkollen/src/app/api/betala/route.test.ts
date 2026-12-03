@@ -80,7 +80,9 @@ describe("betalningssidan", () => {
     expect(svar.ok).toBe(true);
     const vy = await (await json(betala, { token: b })).json();
     expect(vy).toMatchObject({ betald: true, kanBetala: false });
-    expect(vy.sidaLank).toMatch(/\/arende#/);
+    // Betalningstoken ligger hos Stripe (återvändsadresserna) och får inte ge tillgång till ärendesidan.
+    expect(vy).not.toHaveProperty("sidaLank");
+    expect(JSON.stringify(vy)).not.toContain("/arende#");
     expect((await (await json(sida, { token: sid })).json()).status).toBe("skickad");
     expect((await json(betala, { token: b, handling: "betala", direkt: true })).status).toBe(409);
   });

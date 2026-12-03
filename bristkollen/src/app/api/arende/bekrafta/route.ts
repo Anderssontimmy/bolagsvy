@@ -2,6 +2,7 @@
 import { avstangd, basAdress, fel, forManga, ipFran, lasJson, olasligt } from "@/lib/arende/http";
 import { granskaLank, hantera, sidaLank } from "@/lib/arende/motor";
 import { hamtaTjanster, idagSverige, sha256 } from "@/lib/arende/tjanst";
+import { arUppdragMedKrav } from "@/lib/arende/validering";
 import { skapaBegransare } from "@/lib/vantelista/begransning";
 
 const tillat = skapaBegransare({ max: 30, fonsterMs: 10 * 60 * 1000 });
@@ -33,7 +34,7 @@ export async function POST(request: Request) {
       skickad: a.skickad,
       sidaLank: a.status === "vantar_bekraftelse" ? null : lank,
       testlage: t.lage === "test",
-      betalning: t.betalning !== null,
+      betalning: arUppdragMedKrav(a.uppdragVersion),
       // I testläge visas granskningslänken på skärmen, eftersom inget mejl skickas till ägaren.
       ...(t.lage === "test" && a.status === "vantar_granskning" ? { granskaLank: granskaLank(t, a, bas) } : {}),
     });
@@ -51,7 +52,7 @@ export async function POST(request: Request) {
       granskas,
       sidaLank: lank,
       testlage: t.lage === "test",
-      betalning: t.betalning !== null,
+      betalning: arUppdragMedKrav(a.uppdragVersion),
       ...(t.lage === "test" && granskas ? { granskaLank: granskaLank(t, a, bas) } : {}),
     });
   } catch (e) {

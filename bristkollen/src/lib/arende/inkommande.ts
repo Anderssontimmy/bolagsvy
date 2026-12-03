@@ -75,6 +75,18 @@ export function arFranHyresvard(
   return !GRATISDOMANER.has(doman) && avsandare.split("@")[1] === doman;
 }
 
+/** Kundens eget svar på ett av våra mejl: exakt kundens adress (samma rensning som för hyresvärden) och ingen förfalskad avsändare. */
+export function arFranKund(
+  fran: string,
+  kundEpost: string,
+  autentisering: { spf?: string; dkim?: string; dmarc?: string } | null,
+): boolean {
+  if (autentisering?.dmarc === "fail") return false;
+  if (autentisering?.spf === "fail" && autentisering?.dkim === "fail") return false;
+  const avsandare = bara(fran);
+  return avsandare !== "" && avsandare === bara(kundEpost);
+}
+
 const ENTITETER: Record<string, string> = { "&nbsp;": " ", "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" };
 
 export function textFranMejl(m: { text: string | null; html: string | null }): string {
