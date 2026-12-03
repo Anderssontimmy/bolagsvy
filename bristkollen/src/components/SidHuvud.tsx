@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { brand } from "@/config/brand";
 import { Logga } from "./Logga";
 
 const lankar = [
@@ -13,9 +12,8 @@ export function SidHuvud() {
   return (
     <header className="pa-mork absolute inset-x-0 top-0 z-20 text-white">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-4 sm:px-8 sm:py-6 lg:px-14">
-        <Link href="/" className="flex items-center gap-1.5 rounded text-white no-underline sm:gap-2">
-          <Logga className="h-7 w-7 shrink-0 sm:h-9 sm:w-9" />
-          <span className="text-lg font-semibold tracking-tight sm:text-2xl">{brand.namn}</span>
+        <Link href="/" className="flex shrink-0 items-center rounded no-underline">
+          <Logga direkt className="h-8 sm:h-11" />
         </Link>
         <nav aria-label="Huvudmeny" className="flex items-center gap-2 sm:gap-6 lg:gap-10">
           <ul className="flex items-center sm:gap-4 lg:gap-8">

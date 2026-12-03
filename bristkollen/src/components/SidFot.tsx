@@ -9,9 +9,8 @@ export function SidFot() {
     <footer className="pa-mork mt-20 bg-primar text-white">
       <div className="mx-auto grid max-w-5xl gap-10 px-4 py-14 sm:grid-cols-[1.5fr_1fr_1fr] sm:px-6">
         <div>
-          <p className="flex items-center gap-2 text-xl font-semibold">
-            <Logga className="h-8 w-8" />
-            {brand.namn}
+          <p>
+            <Logga className="h-11" />
           </p>
           <p className="mt-4 max-w-prose text-[0.95rem] text-white/85">
             {brand.namn} ger allmän information, inte juridisk rådgivning. Vi är inte en advokatbyrå och vi

@@ -37,7 +37,7 @@ export function SidHero({
           preload
           placeholder="blur"
           sizes="100vw"
-          className="-z-20 object-cover object-[28%_center]"
+          className="-z-20 object-cover object-[45%_center]"
         />
         <div aria-hidden="true" className="absolute inset-0 -z-10 bg-black/55" />
         <div className={`mx-auto w-full max-w-5xl px-4 sm:px-6 ${stor ? "pt-32 pb-14 sm:pt-36" : "pt-32 pb-12"}`}>
