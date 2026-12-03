@@ -67,6 +67,42 @@ export const ARTIKLAR: Artikel[] = [
     juristGranskad: false,
     kallor: [KALLOR.lansstyrelsenDeponera, KALLOR.hgfHyresreduktion, KALLOR.lawlineForenklat, KALLOR.jb12],
   },
+  {
+    slug: "mogel-i-lagenheten",
+    titel: "Mögel i lägenheten – kan hyran sänkas?",
+    beskrivning:
+      "Mögel kan göra lägenheten bristfällig och ge rätt till sänkt hyra. Så mycket kan det handla om och så anmäler du till hyresvärden.",
+    senastGranskad: "2026-12-03",
+    juristGranskad: false,
+    kallor: [KALLOR.jb12, KALLOR.hemHyra, KALLOR.fastighetsagarnaBrister, KALLOR.hgfHyresreduktion],
+  },
+  {
+    slug: "vattenskada-i-lagenheten",
+    titel: "Vattenskada i lägenheten – sänkt hyra för ytan du inte kan använda",
+    beskrivning:
+      "Kan du inte använda ett rum efter en vattenskada? Så räknas nedsättningen på ytan, med exempel och steg för steg.",
+    senastGranskad: "2026-12-03",
+    juristGranskad: false,
+    kallor: [KALLOR.jb12, KALLOR.hemHyra, KALLOR.fastighetsagarnaBrister, KALLOR.hgfHyresreduktion],
+  },
+  {
+    slug: "trasig-hiss",
+    titel: "Trasig hiss – har du rätt till sänkt hyra?",
+    beskrivning:
+      "En hiss som står still kan ge rätt till sänkt hyra. Så mycket kan det handla om, varför våningen spelar roll och så anmäler du.",
+    senastGranskad: "2026-12-03",
+    juristGranskad: false,
+    kallor: [KALLOR.jb12, KALLOR.hemHyra, KALLOR.hemHyra2019, KALLOR.hgfHyresreduktion],
+  },
+  {
+    slug: "trasig-tvattstuga",
+    titel: "Trasig tvättstuga – kan hyran sänkas?",
+    beskrivning:
+      "Går det inte att tvätta eller torka tvätten i huset? Så mycket kan hyran sänkas och så anmäler du bristen till hyresvärden.",
+    senastGranskad: "2026-12-03",
+    juristGranskad: false,
+    kallor: [KALLOR.jb12, KALLOR.hemHyra, KALLOR.hgfHyresreduktion],
+  },
 ];
 
 export function hamtaArtikel(slug: string): Artikel | undefined {

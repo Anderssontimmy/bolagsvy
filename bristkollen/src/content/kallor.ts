@@ -17,6 +17,11 @@ export const KALLOR = {
     utgivare: "Hem & Hyra",
     url: "https://www.hemhyra.se/nyheter/sa-mycket-kan-din-hyra-sankas/",
   },
+  hemHyra2019: {
+    titel: "Så mycket kan din hyra sänkas vid fel i lägenheten",
+    utgivare: "Hem & Hyra",
+    url: "https://www.hemhyra.se/nyheter/sa-mycket-kan-din-hyra-sankas-vid-fel-i-lagenheten/",
+  },
   fastigheterRenovering: {
     titel: "Renovering i hyresrätt – regler och rättigheter",
     utgivare: "fastigheter.se",
