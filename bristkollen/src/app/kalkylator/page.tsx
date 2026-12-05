@@ -17,6 +17,7 @@ export const metadata: Metadata = {
 export default async function KalkylatorSida() {
   // Läget (inställningar och hemligheter) finns först vid körning, så sidan byggs inte i förväg.
   await connection();
+  const aktiv = utskickLage() !== "av";
   return (
     <>
       <SidHero
@@ -25,7 +26,7 @@ export default async function KalkylatorSida() {
       />
       <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6 sm:py-16">
         <div>
-          <Kalkylator anmalanAktiv={utskickLage() !== "av"} />
+          <Kalkylator anmalanAktiv={aktiv} />
         </div>
 
         <section aria-labelledby="sa-raknar-vi" className="mt-14">
@@ -73,9 +74,11 @@ export default async function KalkylatorSida() {
         </section>
       </div>
 
-      <div className="mx-auto max-w-5xl px-4 sm:px-6">
-        <Vantelista />
-      </div>
+      {!aktiv && (
+        <div className="mx-auto max-w-5xl px-4 sm:px-6">
+          <Vantelista />
+        </div>
+      )}
     </>
   );
 }

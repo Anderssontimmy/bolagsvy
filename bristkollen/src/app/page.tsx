@@ -124,9 +124,12 @@ export default async function Startsida() {
         </ul>
       </section>
 
-      <div className="mx-auto max-w-5xl px-4 sm:px-6">
-        <Vantelista />
-      </div>
+      {/* Väntelistan gäller bara när anmälan är avstängd – annars kan man redan anmäla. */}
+      {!aktiv && (
+        <div className="mx-auto max-w-5xl px-4 sm:px-6">
+          <Vantelista />
+        </div>
+      )}
     </>
   );
 }

@@ -2,6 +2,14 @@ import { expect, test } from "@playwright/test";
 
 test.use({ baseURL: "http://localhost:3101" });
 
+test("väntelistan visas inte när man redan kan anmäla", async ({ page }) => {
+  for (const sida of ["/", "/kalkylator"]) {
+    await page.goto(sida);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Snart kan du anmäla bristen/ })).toHaveCount(0);
+  }
+});
+
 test("hela ärendet i testläge: anmälan, granskning, svar, kundens svar och avslut", async ({ page }) => {
   await page.goto("/anmal");
   await page.getByLabel("Ditt namn").fill("Anna Andersson");
